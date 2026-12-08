@@ -30,7 +30,7 @@
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
-    "@neondatabase/serverless": "1.2.1",
+    "@neondatabase/serverless": "1.2.2",
     "@singularityfm/core": "workspace:*",
     "@singularityfm/cover": "workspace:*",
     "@typesafe-ai/sdk": "^0.7.0",
@@ -42,7 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.17",
+    "@electric-sql/pglite": "0.6.1",
     "@types/web-push": "3.6.4"
   }
 }

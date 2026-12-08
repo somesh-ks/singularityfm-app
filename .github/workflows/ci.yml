@@ -111,7 +111,7 @@ jobs:
       # skips everything below, yet two green docs PRs can together break main (D175). Plain node, no install.
       - name: Docs check
         run: node scripts/docsCheck.mjs
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.changes.outputs.code == 'true'
         with:
           node-version-file: .nvmrc

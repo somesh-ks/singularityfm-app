@@ -12,8 +12,7 @@ import {
 
 /** How one entry of a batch ended. Only `succeeded` carries a reply. */
 export type BatchOutcome =
-  | { type: "succeeded"; reply: ApiReply }
-  | { type: "errored" | "canceled" | "expired" };
+  { type: "succeeded"; reply: ApiReply } | { type: "errored" | "canceled" | "expired" };
 
 export interface BatchStatus {
   /** "ended" is final: every entry has an outcome. "canceling" still has entries in flight. */

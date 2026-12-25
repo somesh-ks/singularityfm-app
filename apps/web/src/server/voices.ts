@@ -39,8 +39,7 @@ export interface VoiceDefaults {
 }
 
 export type VoicesBody =
-  | { voices: VoiceOption[]; defaults: VoiceDefaults }
-  | { error: "unavailable" };
+  { voices: VoiceOption[]; defaults: VoiceDefaults } | { error: "unavailable" };
 
 /** Default in each host's place, worked out as narration does: unset second voice means dominic_32. */
 export function voiceDefaults(env: VoicesEnv): VoiceDefaults {
@@ -120,9 +119,7 @@ export function parseVoices(body: unknown): VoiceOption[] {
 
 /** The voice list, or why there is none: no key is set, or Speechify could not be read. */
 export type VoiceCatalogue =
-  | { kind: "voices"; voices: VoiceOption[] }
-  | { kind: "no_key" }
-  | { kind: "failed" };
+  { kind: "voices"; voices: VoiceOption[] } | { kind: "no_key" } | { kind: "failed" };
 
 /**
  * The English voices the key can use, from the hour-long cache or paged from Speechify. The voice

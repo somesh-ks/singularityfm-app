@@ -12,13 +12,7 @@ import { isPlayingStatus } from "./playerCopy";
 import type { PlayerStore, Track } from "./playerTypes";
 
 type ActionName =
-  | "play"
-  | "pause"
-  | "seekbackward"
-  | "seekforward"
-  | "seekto"
-  | "previoustrack"
-  | "nexttrack";
+  "play" | "pause" | "seekbackward" | "seekforward" | "seekto" | "previoustrack" | "nexttrack";
 
 export interface MediaSessionLike {
   metadata: MediaMetadata | null;

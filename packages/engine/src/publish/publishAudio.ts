@@ -78,14 +78,7 @@ export interface PublishAudioOptions {
 }
 
 export type AudioFailureStage =
-  | "credentials"
-  | "read"
-  | "spoken_text"
-  | "budget"
-  | "synthesis"
-  | "timeline"
-  | "upload"
-  | "write";
+  "credentials" | "read" | "spoken_text" | "budget" | "synthesis" | "timeline" | "upload" | "write";
 
 export type DigestAudioOutcome =
   | {

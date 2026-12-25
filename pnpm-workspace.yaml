@@ -15,7 +15,6 @@ overrides:
   # major line. Re-run `pnpm audit` after a vercel bump and drop lines the CLI no longer needs.
   "undici@<6.29.1": ^6.29.1
   "@fastify/busboy@<3.2.2": ^3.2.2
-  "tar@<7.5.21": ^7.5.21
   "js-yaml@>=4.0.0 <4.3.2": ^4.3.2
   "smol-toml@<1.9.0": ^1.9.0
   "zod@<4.6.6": ^4.6.6
@@ -25,3 +24,10 @@ overrides:
   "esbuild@>=0.27.3 <0.28.1": ^0.28.1
   "glob@>=13.0.0 <14.0.2": ^14.0.2
   "minimatch@>=10.0.0 <11.0.1": ^11.0.1
+
+  # These two cross a major line, because the old one has no patched release: tar 7 (GHSA-xm6h-2993-3ch9
+  # and others; @mapbox/node-pre-gyp under @vercel/nft, and the vercel CLI) and domutils 3
+  # (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr; css-select under svgo). Drop each once its parent asks
+  # for the fixed major itself.
+  "tar@<8.0.2": ^8.0.2
+  "domutils@<4.1.0": ^4.1.0

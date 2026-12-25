@@ -38,8 +38,7 @@ import { readStateFile, type StateReadEnv } from "./stateRead";
  */
 
 export type StatusBody =
-  | StatusResponse
-  | { error: "invalid_request" | "not_found" | "unavailable" };
+  StatusResponse | { error: "invalid_request" | "not_found" | "unavailable" };
 
 export interface StatusDeps {
   env: ServerEnv;

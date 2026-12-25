@@ -83,12 +83,7 @@ export {
  */
 
 export type HealthAspect =
-  | "reliability"
-  | "quality"
-  | "cost"
-  | "security"
-  | "integrity"
-  | "performance";
+  "reliability" | "quality" | "cost" | "security" | "integrity" | "performance";
 
 export interface Sink {
   fault: (code: string, aspect: HealthAspect, message: string) => void;

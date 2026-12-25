@@ -4,9 +4,7 @@
  */
 
 export type ShowLink =
-  | { kind: "link"; url: string }
-  | { kind: "apple"; id: number }
-  | { kind: "invalid" };
+  { kind: "link"; url: string } | { kind: "apple"; id: number } | { kind: "invalid" };
 
 export function parseShowLink(text: string): ShowLink {
   const trimmed = text.trim();

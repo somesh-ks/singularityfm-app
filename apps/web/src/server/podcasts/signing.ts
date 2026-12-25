@@ -11,11 +11,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const LABEL = "singularity-podcast-files-v1";
 
 export type SignedKind =
-  | "cover"
-  | "transcript:json"
-  | "transcript:vtt"
-  | "transcript:srt"
-  | "chapters";
+  "cover" | "transcript:json" | "transcript:vtt" | "transcript:srt" | "chapters";
 
 export type Signer = (kind: SignedKind, url: string) => string;
 

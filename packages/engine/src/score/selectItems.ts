@@ -322,8 +322,7 @@ export function newestReleasePerRepo(candidates: readonly Candidate[]): {
 }
 
 export type Eligibility =
-  | { eligible: true; candidate: Candidate }
-  | { eligible: false; reason: DropReason };
+  { eligible: true; candidate: Candidate } | { eligible: false; reason: DropReason };
 
 /** Whether a scored item may publish at all, before the cap and section targets apply. */
 export function eligibility(

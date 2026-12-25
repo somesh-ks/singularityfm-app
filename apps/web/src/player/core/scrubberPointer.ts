@@ -44,8 +44,7 @@ export function bubbleLeft(thumbX: number, bubbleWidth: number, trackWidth: numb
 }
 
 export type ScrubKeyAction =
-  | { kind: "seek"; seconds: number }
-  | { kind: "item"; direction: "next" | "previous" };
+  { kind: "seek"; seconds: number } | { kind: "item"; direction: "next" | "previous" };
 
 /**
  * The scrubber's keyboard map. Arrows seek 5 seconds (15 with Shift), the page keys move by item,

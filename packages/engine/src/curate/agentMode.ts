@@ -21,8 +21,7 @@ export interface AgentIssue {
 }
 
 export type AgentValidation =
-  | { ok: true; selection: Selection }
-  | { ok: false; issues: AgentIssue[] };
+  { ok: true; selection: Selection } | { ok: false; issues: AgentIssue[] };
 
 /**
  * Validate the `selection.json` a Claude Code session wrote. The session reads untrusted text

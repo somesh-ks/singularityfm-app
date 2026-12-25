@@ -37,13 +37,7 @@ export type PlayerStatus = "idle" | "loading" | "playing" | "paused" | "ended" |
  * `offline` is a failure the lost connection caused: it alone is tried again when it comes back.
  */
 export type PlayerErrorKind =
-  | "offline"
-  | "network"
-  | "decode"
-  | "unavailable"
-  | "blocked"
-  | "refused"
-  | "unknown";
+  "offline" | "network" | "decode" | "unavailable" | "blocked" | "refused" | "unknown";
 
 export interface PlayerError {
   kind: PlayerErrorKind;
@@ -96,14 +90,7 @@ export interface PlayerState {
 export type PlayReason = "user" | "resume" | "item" | "scrub" | "deferred";
 export type PauseReason = "user" | "system" | "scrub" | "load";
 export type ItemChangeCause =
-  | "skip-next"
-  | "skip-previous"
-  | "select"
-  | "keyboard"
-  | "auto"
-  | "seek"
-  | "scrub"
-  | "load";
+  "skip-next" | "skip-previous" | "select" | "keyboard" | "auto" | "seek" | "scrub" | "load";
 
 /**
  * Semantic moments the sound and announcement layers react to. They are emitted at the instant

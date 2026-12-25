@@ -2677,8 +2677,9 @@ img.player-cover-art {
 }
 
 /* The row's ⋮ is a mouse's (owner, 2026-11-03): it shows while the pointer is over the row, the
-   keyboard is in it or its menu is open, and a phone never draws it (no visible dots on a phone). */
-.player-queue-more {
+   keyboard is in it or its menu is open, and a phone never draws it (no visible dots on a phone). Named
+   under its row in both places, so it outweighs .icon-btn's flex whichever sheet loads last. */
+.player-queue-item .player-queue-more {
   display: none;
   color: var(--color-on-surface-muted);
 }
@@ -2693,7 +2694,7 @@ img.player-cover-art {
     transition: opacity var(--duration-press-out) var(--ease-out);
   }
 
-  .player-queue-more {
+  .player-queue-item .player-queue-more {
     display: inline-flex;
   }
 

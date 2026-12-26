@@ -62,6 +62,8 @@ export interface PodcastRouteOptions {
   /** False for a route that costs the site nothing worth capping (a signed cover or extras file). */
   limited?: boolean;
   handle: (params: URLSearchParams, deps: PodcastDeps) => Promise<Response>;
+  /** A route that costs several upstream calls a request keeps its own, smaller cap as well. */
+  perMinute?: number;
 }
 
 /**
@@ -93,11 +95,14 @@ export function podcastRoute(name: string, options: PodcastRouteOptions): APIRou
     const spent: Spent = { index: 0, apple: 0 };
     const deps = liveDeps(spent);
     if (!deps) return notConfigured();
+    const client = clientOf(request);
     // A cover or extras file is signed by us and kept for good: it needs no database check per hit.
-    if (
-      options.limited !== false &&
-      !(await deps.limit(`podcasts:${clientOf(request)}`, PER_CLIENT_PER_MINUTE))
-    ) {
+    const within =
+      (options.limited === false ||
+        (await deps.limit(`podcasts:${client}`, PER_CLIENT_PER_MINUTE))) &&
+      (options.perMinute === undefined ||
+        (await deps.limit(`podcasts:${name}:${client}`, options.perMinute)));
+    if (!within) {
       return toResponse({
         ...failure(429, "rate_limited", "Too many requests. Try again in a minute."),
       });

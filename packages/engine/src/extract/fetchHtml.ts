@@ -16,8 +16,7 @@ export interface FetchHtmlOptions {
 }
 
 export type FetchHtmlResult =
-  | { ok: true; html: string; finalUrl: string; truncated: boolean }
-  | { ok: false; reason: string };
+  { ok: true; html: string; finalUrl: string; truncated: boolean } | { ok: false; reason: string };
 
 class FetchTimeoutError extends Error {}
 

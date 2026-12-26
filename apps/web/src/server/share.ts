@@ -418,8 +418,7 @@ export async function handleSharePlay(input: PlayRequest, deps: ShareDeps): Prom
 
 /** What the shared page renders for a token. */
 export type ListenOpen =
-  | { status: 200; link: ShareLink }
-  | { status: 404 | 410 | 429 | 503; reason: string };
+  { status: 200; link: ShareLink } | { status: 404 | 410 | 429 | 503; reason: string };
 
 /**
  * The link a shared page's token opens. A token of the wrong shape is answered 404 before the cap or

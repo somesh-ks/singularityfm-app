@@ -16,13 +16,7 @@ export interface ClientDeps {
 }
 
 export type StartRejection =
-  | "offline"
-  | "cooldown"
-  | "dailyCap"
-  | "regenerationLimit"
-  | "unavailable"
-  | "invalid"
-  | "network";
+  "offline" | "cooldown" | "dailyCap" | "regenerationLimit" | "unavailable" | "invalid" | "network";
 
 export type StartResult =
   | {

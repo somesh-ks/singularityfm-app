@@ -40,6 +40,6 @@
     "prepack": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@neondatabase/serverless": "1.2.1"
+    "@neondatabase/serverless": "1.2.2"
   }
 }

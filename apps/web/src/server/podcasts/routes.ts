@@ -271,6 +271,8 @@ async function blend(
 export async function searchShows(
   term: string,
   deps: PodcastDeps,
+  /** Off where an Apple row is no use: a resolve keeps only shows the index knows. */
+  appleFallback = true,
 ): Promise<ApiResult<SearchBody | ErrorBody>> {
   let indexFailed = false;
   const fromIndex = async (): Promise<ShowRow[]> => {
@@ -296,6 +298,16 @@ export async function searchShows(
       return "down";
     }
   };
+  if (!appleFallback) {
+    const shows = await fromIndex();
+    // A failed search is unfinished, never a kept "no shows".
+    if (indexFailed) return failure(502, "upstream", "Search did not answer.");
+    return {
+      status: 200,
+      body: { shows, source: shows.length > 0 ? "index" : "none" },
+      headers: edgeHeaders(EDGE_SECONDS.search),
+    };
+  }
   const [indexRows, apple] = await Promise.all([fromIndex(), fromApple()]);
   if (apple === "busy" || apple === "down") {
     if (indexRows.length > 0) {

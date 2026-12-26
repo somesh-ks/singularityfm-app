@@ -50,12 +50,12 @@ export function makeContentCommand(deps: ContentDeps = {}): CommandRun {
       ctx.log.error(CONTENT_USAGE);
       return 2;
     }
-    const client = deps.blob ?? contentStoreFrom(ctx.env);
-    if (!client) {
-      ctx.log.error(NO_STORE);
-      return 1;
-    }
     try {
+      const client = deps.blob ?? contentStoreFrom(ctx.env);
+      if (!client) {
+        ctx.log.error(NO_STORE);
+        return 1;
+      }
       if (command === "put" || command === "remove") {
         const result = await applyContentDelta({
           client,

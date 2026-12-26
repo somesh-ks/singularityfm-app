@@ -19,12 +19,16 @@ export interface R2Settings {
 export interface R2Env {
   /** "r2" keeps the content store in R2. Anything else leaves it in Vercel Blob. */
   SINGULARITY_BLOB_STORE?: string | undefined;
+  /** "1" stops the site from writing to the store, for the last copy of a move. */
+  SINGULARITY_STORE_PAUSED?: string | undefined;
   R2_ENDPOINT?: string | undefined;
   R2_ACCESS_KEY_ID?: string | undefined;
   R2_SECRET_ACCESS_KEY?: string | undefined;
 }
 
 export const usesR2 = (env: R2Env): boolean => env.SINGULARITY_BLOB_STORE?.trim() === "r2";
+
+export const storePaused = (env: R2Env): boolean => env.SINGULARITY_STORE_PAUSED?.trim() === "1";
 
 const ENDPOINT =
   /^https:\/\/[a-z0-9]+(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -211,6 +215,8 @@ const tag = (xml: string, name: string): string | null => {
  */
 const TRIES = 5;
 const PAUSE_MS = 300;
+/** Marks an object with the write that made it, the same on every try of that write. */
+const WRITE_HEADER = "x-amz-meta-write";
 const passing = (status: number): boolean => status === 429 || status >= 500;
 
 export interface R2Deps {
@@ -315,6 +321,7 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
     },
 
     async put(key, body, options, signal) {
+      const write = crypto.randomUUID();
       const { response, unsure } = await send(
         "PUT",
         { key },
@@ -322,6 +329,7 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
           headers: {
             "content-type": options.contentType,
             "cache-control": `public, max-age=${options.cacheSeconds}`,
+            [WRITE_HEADER]: write,
             ...(options.ifMatch === undefined ? {} : { "if-match": options.ifMatch }),
             ...(options.createOnly ? { "if-none-match": "*" } : {}),
           },
@@ -331,15 +339,12 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
       );
       if (response.status === 412) {
         // An earlier try may have landed and be what this one ran into. Then this write is stored.
-        const { response: read } = unsure
-          ? await send("GET", { key }, { ...(signal ? { signal } : {}) })
-          : { response: null };
-        if (read?.ok) {
-          const etag = etagOf(read, "get");
-          const stored = new Uint8Array(await read.arrayBuffer());
-          if (stored.length === body.length && stored.every((byte, at) => byte === body[at])) {
-            return { url: urlOf(key), etag };
-          }
+        // The mark says whose it is: two requests can write the same bytes, and only one owns them.
+        const read = unsure
+          ? (await send("HEAD", { key }, { ...(signal ? { signal } : {}) })).response
+          : null;
+        if (read?.ok && read.headers.get(WRITE_HEADER) === write) {
+          return { url: urlOf(key), etag: etagOf(read, "head") };
         }
         throw new R2ConditionError(options.createOnly ? "absent" : "match");
       }

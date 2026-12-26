@@ -1,4 +1,10 @@
-import { type R2Env, type R2Settings, readR2Settings, usesR2 } from "@singularityfm/core/r2";
+import {
+  type R2Env,
+  type R2Settings,
+  readR2Settings,
+  storePaused,
+  usesR2,
+} from "@singularityfm/core/r2";
 import { vercelBlobBase } from "@singularityfm/core/vercel-blob";
 import { DEFAULT_SECOND_VOICE } from "@singularityfm/engine/segments";
 import site from "../../../../site.json" with { type: "json" };
@@ -115,11 +121,13 @@ function credential(value: string | null | undefined): string | undefined {
  *
  * With the switch on R2 the bucket's settings are the only ones read, and one missing is null, never
  * the Blob token: a site that wrote to Blob while the jobs write to R2 would split the content.
+ * Paused, there are none at all: a charge or a recording saved after the last copy would be lost.
  */
 export function readBlobCredentials(
   env: ServerEnv,
   requestOidcToken?: () => string | null,
 ): BlobCredentials | null {
+  if (storePaused(env)) return null;
   if (usesR2(env)) {
     const r2 = readR2Settings(env, site.files);
     return r2 && { r2 };

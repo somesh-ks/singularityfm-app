@@ -50,6 +50,7 @@ export interface BlobListItem {
   pathname: string;
   uploadedAt: Date;
   size: number;
+  etag?: string;
 }
 
 export interface BlobListPage {
@@ -204,6 +205,7 @@ export function createVercelBlobClient(auth: BlobAuth): ConditionalBlobClient {
           pathname: blob.pathname,
           uploadedAt: blob.uploadedAt,
           size: blob.size,
+          etag: blob.etag,
         })),
         ...(page.cursor ? { cursor: page.cursor } : {}),
         hasMore: page.hasMore,

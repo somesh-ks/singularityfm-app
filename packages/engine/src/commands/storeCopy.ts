@@ -21,11 +21,13 @@ export interface StoreCopyDeps {
 }
 
 /** The address as the store itself gives it: the copy rewrites files by it, so it is not worked out. */
-async function blobEnd(client: ConditionalBlobClient): Promise<StoreEnd> {
+async function blobEnd(client: ConditionalBlobClient, named: string | null): Promise<StoreEnd> {
   const any =
     (await client.list({ prefix: CONTENT_MANIFEST_KEY })).blobs[0] ?? (await listStore(client))[0];
-  if (!any) throw new Error("the Vercel Blob store is empty, so its address is unknown");
-  return { client, base: new URL(any.url).origin };
+  // An empty store, a new one to go back to, can only be known by its token.
+  const base = any ? new URL(any.url).origin : named;
+  if (base === null) throw new Error("the Vercel Blob store is empty, so its address is unknown");
+  return { client, base };
 }
 
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
@@ -43,7 +45,7 @@ function describe(result: CopyResult, to: string, apply: boolean): string[] {
     `Would copy ${copied.length} of ${listed} objects (${megabytes(bytes)}) to ${to}; ${unchanged} are there already. Nothing was written.`,
     to === "r2"
       ? `On Vercel's free plan this can use up to ${copied.length} of the month's 10,000 simple operations. Add --apply to copy.`
-      : `On Vercel's free plan this can use up to ${copied.length} of the month's 2,000 writes, less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
+      : `On Vercel's free plan this can use up to ${copied.length + 1} of the month's 2,000 writes (the manifest is always one), less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
   ];
 }
 
@@ -85,21 +87,22 @@ export function makeStoreCopyCommand(deps: StoreCopyDeps = {}): CommandRun {
       ...secretsFromEnv(ctx.env),
       ...(databaseUrl ? databaseSecrets(databaseUrl) : []),
     ];
+    // Vercel Blob's address, worked out from the token alone.
+    const named = vercelBlobBase(ctx.env.BLOB_READ_WRITE_TOKEN, ctx.env.BLOB_STORE_ID);
     try {
       if (links) {
-        // Worked out, never asked: this must still run on the day Vercel has blocked the store.
-        const old = vercelBlobBase(ctx.env.BLOB_READ_WRITE_TOKEN, ctx.env.BLOB_STORE_ID);
-        if (old === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set or malformed");
+        // Never asked for: this must still run on the day Vercel has blocked the store.
+        if (named === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set or malformed");
         const sql = deps.sql ?? (databaseUrl ? await connectConfigStore(databaseUrl) : null);
         if (!sql) throw new Error("DATABASE_URL is not set, so there are no share links to move");
-        const [from, next] = to === "r2" ? [old, site.files] : [site.files, old];
+        const [from, next] = to === "r2" ? [named, site.files] : [site.files, named];
         const moved = await moveShareLinks(sql, from, next);
         emit(ctx, [`${moved} share links now name ${next}.`], { to, links: moved });
         return 0;
       }
       const vercel = deps.blob ?? vercelStoreFrom(ctx.env);
       if (vercel === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set");
-      const blob = await blobEnd(vercel);
+      const blob = await blobEnd(vercel, named);
       const r2: StoreEnd = { client: deps.r2 ?? r2StoreFrom(ctx.env), base: site.files };
       const [source, target] = to === "r2" ? [blob, r2] : [r2, blob];
       const result = await copyStore({

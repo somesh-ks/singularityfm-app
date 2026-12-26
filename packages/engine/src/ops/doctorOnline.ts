@@ -264,6 +264,12 @@ async function speechifyCheck(
   }
 }
 
+function rejectAfter(ms: number): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms).unref();
+  });
+}
+
 async function blobCheck(env: Env, deps: DoctorDeps, secrets: readonly string[]): Promise<Check> {
   const r2 = usesR2(env);
   if (!r2 && env.BLOB_READ_WRITE_TOKEN === undefined) {
@@ -280,7 +286,11 @@ async function blobCheck(env: Env, deps: DoctorDeps, secrets: readonly string[])
   try {
     const store = deps.createBlob(env);
     if (store === null) return skipped("online.blob", "BLOB_READ_WRITE_TOKEN");
-    const page = await store.list({ prefix: AUDIO_PREFIX });
+    // Neither store's client takes a time limit, and one stalled call would hold up every check.
+    const page = await Promise.race([
+      store.list({ prefix: AUDIO_PREFIX }),
+      rejectAfter(deps.timeoutMs),
+    ]);
     return ok(
       "online.blob",
       `${r2 ? "R2 key" : "token"} accepted, ${page.blobs.length}${page.hasMore ? "+" : ""} narrations stored`,
@@ -293,8 +303,10 @@ async function blobCheck(env: Env, deps: DoctorDeps, secrets: readonly string[])
     return /unauthor|forbidden|invalid.*token|token/i.test(message)
       ? fail(
           "online.blob",
-          "Vercel Blob rejected the token",
-          "Copy a fresh BLOB_READ_WRITE_TOKEN from the Blob store and run `npm run secrets:push`.",
+          `${name} rejected the ${r2 ? "key" : "token"}`,
+          r2
+            ? "Follow docs/runbook.md section 17, step 4."
+            : "Copy a fresh BLOB_READ_WRITE_TOKEN from the Blob store and run `npm run secrets:push`.",
         )
       : unreachable("online.blob", name, new Error(message.split("\n")[0]));
   }

@@ -64,11 +64,12 @@ export function createR2BlobClient(
     async list({ prefix, cursor }) {
       const page = await r2.list(prefix, cursor);
       return {
-        blobs: page.objects.map(({ key, url, size, uploadedAt }) => ({
+        blobs: page.objects.map(({ key, url, size, uploadedAt, etag }) => ({
           pathname: key,
           url,
           size,
           uploadedAt,
+          etag,
         })),
         ...(page.cursor ? { cursor: page.cursor } : {}),
         hasMore: page.cursor !== undefined,

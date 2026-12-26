@@ -104,6 +104,13 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   const manifestNow = await readCurrent(from.client, CONTENT_MANIFEST_KEY);
   if (manifestNow === null) throw new Error("the store to copy from has no content manifest");
   const manifest = parseManifest(manifestNow.text);
+  // A save that stopped between a delete and its manifest: copied, the new store would name a file it
+  // does not have, and every job that reads it would stop.
+  const listed = new Set(source.map((item) => item.pathname));
+  const lacking = Object.keys(manifest.files).filter((path) => !listed.has(CONTENT_PREFIX + path));
+  if (lacking.length > 0) {
+    throw new Error(`the manifest lists files the store lacks: ${lacking.slice(0, 5).join(", ")}`);
+  }
   const heldManifest = held.get(CONTENT_MANIFEST_KEY);
   const earlier = heldManifest ? await readCurrent(to.client, CONTENT_MANIFEST_KEY) : null;
   const earlierFiles = earlier ? parseManifest(earlier.text).files : {};
@@ -230,10 +237,6 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     if (finished % 100 === 0) log(`${finished} of ${todo.length} copied`);
   });
 
-  const lost = Object.keys(manifest.files).filter((path) => !(path in files));
-  if (lost.length > 0) {
-    throw new Error(`the manifest lists files the store lacks: ${lost.slice(0, 5).join(", ")}`);
-  }
   // Last, so a copy that stopped half way never reads as a whole store.
   await to.client.put(
     CONTENT_MANIFEST_KEY,
@@ -242,10 +245,7 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   );
 
   // An episode deleted since the last copy would otherwise stay readable at its address.
-  const present = new Set(source.map((item) => item.pathname));
-  const gone = [...held.keys()].filter(
-    (key) => key.startsWith(CONTENT_PREFIX) && !present.has(key),
-  );
+  const gone = [...held.keys()].filter((key) => key.startsWith(CONTENT_PREFIX) && !listed.has(key));
   if (gone.length > 0) await to.client.del(gone);
   result.removed = gone.length;
 
@@ -254,12 +254,13 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   if (missing.length > 0) {
     throw new Error(`${missing.length} objects did not arrive, first ${missing[0]?.pathname}`);
   }
-  // Anything written since the first listing may be in the copy as it was before.
-  const before = new Map(source.map((item) => [item.pathname, item.uploadedAt.getTime()]));
-  const moved = (await listStore(from.client)).find(
-    (item) =>
-      !item.pathname.startsWith(SKIPPED) && before.get(item.pathname) !== item.uploadedAt.getTime(),
-  );
-  if (moved) throw new Error(`${moved.pathname} changed during the copy: run it again`);
+  // Anything written or deleted since the first listing is in the copy as it was before.
+  const stamp = (item: BlobListItem): string =>
+    `${item.pathname}\t${item.uploadedAt.getTime()}\t${item.etag ?? ""}`;
+  const after = (await listStore(from.client)).filter((item) => !item.pathname.startsWith(SKIPPED));
+  const [first, last] = [source.map(stamp), after.map(stamp)];
+  const [was, is] = [new Set(first), new Set(last)];
+  const moved = last.find((entry) => !was.has(entry)) ?? first.find((entry) => !is.has(entry));
+  if (moved) throw new Error(`${moved.split("\t")[0]} changed during the copy: run it again`);
   return result;
 }

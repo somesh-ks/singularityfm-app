@@ -76,18 +76,18 @@ export function makeIngestCommand(deps: IngestDeps = {}): CommandRun {
     }
     const dryRun = values["dry-run"] === true;
     const databaseUrl = ctx.env.DATABASE_URL;
-    const blob = dryRun ? (deps.blob ?? null) : (deps.blob ?? contentStoreFrom(ctx.env));
-    if (!dryRun && (!databaseUrl || !blob)) {
-      ctx.log.error(
-        "DATABASE_URL and BLOB_READ_WRITE_TOKEN (or the R2 store) are needed to ingest; --dry-run needs neither.",
-      );
-      return 1;
-    }
     const secrets = [
       ...secretsFromEnv(ctx.env),
       ...(databaseUrl ? databaseSecrets(databaseUrl) : []),
     ];
     try {
+      const blob = dryRun ? (deps.blob ?? null) : (deps.blob ?? contentStoreFrom(ctx.env));
+      if (!dryRun && (!databaseUrl || !blob)) {
+        ctx.log.error(
+          "DATABASE_URL and BLOB_READ_WRITE_TOKEN (or the R2 store) are needed to ingest; --dry-run needs neither.",
+        );
+        return 1;
+      }
       const sql = deps.sql ?? (databaseUrl ? await connectConfigStore(databaseUrl) : null);
       const sources = await loadSources(ctx.root);
       const { run, results } = await runIngest({

@@ -97,4 +97,12 @@ describe("the site's store settings", () => {
     expect(readPublicBlobBase({ ...blob, ...on })).toBe(site.files);
     expect(readBlobCredentials({ ...blob, ...on })).toBeNull();
   });
+
+  // A charge recorded between the last copy and the switch stays in the store being left.
+  it("cannot write while the move has it paused, and still says where files are", () => {
+    const paused = { ...blob, SINGULARITY_STORE_PAUSED: "1" };
+    expect(readBlobCredentials(paused)).toBeNull();
+    expect(readPublicBlobBase(paused)).toContain("vercel-storage.com");
+    expect(readBlobCredentials({ ...blob, SINGULARITY_STORE_PAUSED: "0" })).not.toBeNull();
+  });
 });

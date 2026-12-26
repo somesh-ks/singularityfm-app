@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { DigestId, digestRelPath, parseDigestFile, requireKey } from "@singularityfm/core";
+import { usesR2 } from "@singularityfm/core/r2";
 import {
   checkBudget,
   describeRefusal,
@@ -160,11 +161,15 @@ export function usageDeps(blob: BlobClient, root: string): { usage?: UsageStore 
   return usage ? { usage } : {};
 }
 
-/** The shared count, or nothing on a machine with no Blob credentials: a dry run needs none. */
+/**
+ * The shared count, or nothing on a machine with no Blob credentials: a dry run needs none. With the
+ * store switched to R2 a missing setting is a fault, and the local count would hide it.
+ */
 function usageOf(ctx: CommandContext, deps: AudioCommandDeps): UsageStore | undefined {
   try {
     return usageStoreFor(deps.createBlob(ctx), ctx.root);
-  } catch {
+  } catch (error) {
+    if (usesR2(ctx.env)) throw error;
     return undefined;
   }
 }

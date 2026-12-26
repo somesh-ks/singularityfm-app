@@ -257,13 +257,16 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
           );
           return 0;
         }
+        // Asked for before the file goes: a store set up wrongly must not leave the delete half done.
+        const pushing = values["no-push"] !== true;
+        const client = deps.blob ?? (pushing ? contentStoreFrom(ctx.env) : null);
         await rm(join(ctx.root, relPath));
         const outcome = await saveRunState({
           root: ctx.root,
           command: "podcast",
-          push: values["no-push"] !== true,
+          push: pushing,
         });
-        const failure = commitFailure(outcome, tracked, values["no-push"] !== true, ctx.log);
+        const failure = commitFailure(outcome, tracked, pushing, ctx.log);
         if (failure !== null) {
           await recordFailure(commitFailureReason(outcome) ?? undefined);
           ctx.log.error(
@@ -271,12 +274,7 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
           );
           return 1;
         }
-        await refreshEpisodeIndex(
-          ctx,
-          deps.blob ?? contentStoreFrom(ctx.env),
-          outcome,
-          values["no-push"] !== true,
-        );
+        await refreshEpisodeIndex(ctx, client, outcome, pushing);
         emit(ctx, [`Removed ${relPath}.`, command.id], {
           outcome: outcome.status,
           action: "delete",

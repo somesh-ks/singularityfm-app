@@ -114,28 +114,36 @@ describe("the R2 client", () => {
 
 describe("a dropped connection", () => {
   const options = { contentType: "text/plain", cacheSeconds: 60, createOnly: true };
+  const body = new TextEncoder().encode("same");
+
+  /** The first request's answer is lost; `landed` says whether the request itself arrived. */
+  const dropping = (bucket: ReturnType<typeof fakeBucket>, landed: boolean) => {
+    let dropped = false;
+    return createR2Client(FAKE_R2, {
+      pause: async () => {},
+      fetch: async (url, init) => {
+        if (dropped) return bucket.fetch(url, init);
+        dropped = true;
+        if (landed) await bucket.fetch(url, init);
+        else await createR2Client(FAKE_R2, { fetch: bucket.fetch }).put("a.txt", body, options);
+        throw new TypeError("fetch failed");
+      },
+    });
+  };
 
   // The write landed and only its answer was lost. Called a conflict, a paid narration is thrown away.
-  it("knows its own write when the second try meets it, and still reports another's", async () => {
-    for (const [stored, ours] of [
-      ["mine", true],
-      ["theirs", false],
-    ] as const) {
-      const bucket = fakeBucket();
-      let dropped = false;
-      const r2 = createR2Client(FAKE_R2, {
-        pause: async () => {},
-        fetch: async (url, init) => {
-          if (dropped) return bucket.fetch(url, init);
-          dropped = true;
-          bucket.seed("a.txt", stored);
-          throw new TypeError("fetch failed");
-        },
-      });
-      const write = r2.put("a.txt", new TextEncoder().encode("mine"), options);
-      if (ours) expect((await write).etag).toBe((await r2.head("a.txt"))?.etag);
-      else await expect(write).rejects.toMatchObject({ condition: "absent" });
-    }
+  it("knows its own write when the second try meets it", async () => {
+    const bucket = fakeBucket();
+    const r2 = dropping(bucket, true);
+    expect((await r2.put("a.txt", body, options)).etag).toBe((await r2.head("a.txt"))?.etag);
+  });
+
+  // Two requests can write one marker in the same millisecond. Judged by its bytes, both would own
+  // it, and both would narrate and pay.
+  it("does not take another writer's identical object for its own", async () => {
+    await expect(dropping(fakeBucket(), false).put("a.txt", body, options)).rejects.toMatchObject({
+      condition: "absent",
+    });
   });
 });
 

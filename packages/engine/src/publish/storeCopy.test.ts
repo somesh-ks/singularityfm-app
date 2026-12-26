@@ -1,6 +1,6 @@
 import { createR2Client } from "@singularityfm/core/r2";
 import { FAKE_R2, type FakeBucket, fakeBucket } from "@singularityfm/core/r2-test-server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import site from "../../../../site.json" with { type: "json" };
 import { makeStoreCopyCommand } from "../commands/storeCopy.js";
 import type { CommandContext } from "../context.js";
@@ -155,6 +155,34 @@ describe("copyStore", () => {
     expect(to.bucket.text("state/usage.json")).toBe("[2]");
   });
 
+  // A save cut short after its delete. Copied, both stores would name a file neither has, and every
+  // job that reads the new one would stop.
+  it("refuses a store whose manifest names a file it lacks, before it writes", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    const copy = () => copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    await copy();
+    from.bucket.objects.delete("content/Digests/2026-12-25.md");
+    await expect(copy()).rejects.toThrow("the store lacks: Digests/2026-12-25.md");
+    expect(to.bucket.text("content/Digests/2026-12-25.md")).toBe(digest(NEW));
+  });
+
+  // An episode deleted while the copy runs would come back with the switch.
+  it("fails when a file is deleted from the source during the copy", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    const fetch = async (url: string) => {
+      const response = await from.read(url);
+      if (url.endsWith(".mp3")) from.bucket.objects.delete("audio/2026-12-25.abc.mp3");
+      return response;
+    };
+    await expect(copyStore({ from: from.end, to: to.end, apply: true, fetch })).rejects.toThrow(
+      "audio/2026-12-25.abc.mp3 changed during the copy",
+    );
+  });
+
   it("stops on a file that does not match the manifest, before it writes a manifest", async () => {
     const from = store(OLD);
     const to = store(NEW);
@@ -192,6 +220,22 @@ describe("the store switch", () => {
     expect(await command(["--to", "r2", "--apply"], live.ctx)).toBe(1);
     expect(live.errors[0]).toContain("is the store in use");
     expect(to.bucket.objects.size).toBe(0);
+  });
+
+  // The way back can be a new, empty Blob store: its address is only in its token.
+  it("copies back into an empty Blob store", async () => {
+    const r2 = store(site.files);
+    const base = "https://abcdefgh.public.blob.vercel-storage.com";
+    const blob = store(base);
+    fill(r2.bucket, site.files);
+    const live = context({
+      SINGULARITY_BLOB_STORE: "r2",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_AbCdEfGh_x",
+    });
+    const deps = { r2: r2.end.client, blob: blob.end.client, fetch: r2.read };
+    vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    expect(await makeStoreCopyCommand(deps)(["--to", "blob", "--apply"], live.ctx)).toBe(0);
+    expect(blob.bucket.text("content/Digests/2026-12-25.md")).toBe(digest(base));
   });
 
   // Vercel blocks the store when its month is used up, which is when the links most need to move.

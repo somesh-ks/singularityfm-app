@@ -79,6 +79,7 @@ export function fakeBucket(pageSize = 1000): FakeBucket {
         {
           "content-type": headers.get("content-type") ?? "",
           "cache-control": headers.get("cache-control") ?? "",
+          "x-amz-meta-write": headers.get("x-amz-meta-write") ?? "",
         },
         clock.now,
       );

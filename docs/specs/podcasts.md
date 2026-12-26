@@ -26,6 +26,12 @@ What it does now. Reasons: D396, D403, D404; the flow spec of 2026-11-23; histor
 - Up next after a show episode: the same show's next, then one from each other favorite show, then the two newest Catchups. Autoplay stays inside the show.
 - The device store (`podcasts/deviceStore.ts`, IndexedDB) holds favorites, positions and history; whatever was played, queued or favorited keeps its record on the device.
 
+## Topics and search (`/topic`, `/search`; D405)
+
+- A topic's page is a grid of up to 30 whole shows, never single episodes, in the order of Apple's chart. A topic Apple has no chart for uses the index's trending list.
+- Search lists up to 20 shows, well-known ones first, as soon as they arrive; the best match's episodes join them. "Nothing matches" waits until those episodes have answered.
+- Only a show the index has can be opened, so a show only Apple has is never drawn.
+
 ## First run, Add a show, import (`/welcome`, `/add-show`, `/settings/import`, `/settings/history`)
 
 - First run is three steps: topics, shows to follow (a picked show wears the accent ring), a file from another app. Each step can be skipped; done is kept under `singularity:first-run`. Home (`/`) sends a device there once, when it has no favorites, listens or History and is online; a device that already has any of those is marked done instead. Home's Trending shelf follows the first topic picked.

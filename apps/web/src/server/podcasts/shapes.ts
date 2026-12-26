@@ -255,7 +255,7 @@ export function episodeFromIndex(
 
 /** A feed address with its scheme and trailing slashes dropped and only the host lower-cased: a path
    and a query are case-sensitive, so /Show.xml and /show.xml stay two feeds. */
-function feedKey(address: string): string {
+export function feedKey(address: string): string {
   const bare = address.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   const cut = bare.search(/[/?#]/);
   return cut === -1 ? bare.toLowerCase() : bare.slice(0, cut).toLowerCase() + bare.slice(cut);

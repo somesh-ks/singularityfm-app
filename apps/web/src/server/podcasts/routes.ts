@@ -1,10 +1,17 @@
 import type { ApiResult } from "../http";
-import { APPLE_PER_MINUTE, type AppleSearch } from "./apple";
+import {
+  APPLE_FALLBACK_PER_MINUTE,
+  APPLE_GENRES,
+  APPLE_LEAD_PER_MINUTE,
+  type AppleChart,
+  type AppleSearch,
+} from "./apple";
 import { IndexError, type IndexGet } from "./podcastIndex";
 import {
   DESCRIPTION_MAX,
   type EpisodeRow,
   episodeFromIndex,
+  feedKey,
   NOTES_MAX,
   type ShowDetail,
   type ShowRow,
@@ -29,6 +36,8 @@ import type { Signer } from "./signing";
 export const EDGE_SECONDS = {
   search: 3600,
   search_apple: 86_400,
+  /** An answer Apple or the index had no full part in: kept briefly, so the whole one follows soon. */
+  degraded: 300,
   trending: 6 * 3600,
   show: 900,
   new: 900,
@@ -73,7 +82,11 @@ function indexFailure(error: unknown): ApiResult<ErrorBody> {
 
 export interface PodcastDeps {
   index: IndexGet;
+  /** The index asked show by show, to give Apple's order pages; its failures never rest `index`. */
+  lookup?: IndexGet;
   apple: AppleSearch;
+  /** Apple's top charts; a shelf falls back to the index's trending list without it. */
+  chart?: AppleChart;
   sign: Signer;
   /** One slot of a shared per-minute cap; false when it is full. */
   limit: (bucket: string, perMinute: number) => Promise<boolean>;
@@ -108,7 +121,8 @@ export function canonicalTrending(params: URLSearchParams): Canonical {
   const lang = normalizeTerm(params.get("lang") ?? "en");
   if (topic.length > 40 || !/^[\p{L}\p{N} &-]*$/u.test(topic)) return invalid("Unknown topic.");
   if (!/^[a-z]{2}(?:-[a-z]{2})?$/.test(lang)) return invalid("Unknown language.");
-  const query = new URLSearchParams({ lang });
+  // A shelf Apple's chart answers (every general topic) ignores the language, so it keeps one edge copy.
+  const query = new URLSearchParams({ lang: charted(topic) ? "en" : lang });
   if (topic) query.set("topic", topic);
   query.sort();
   return { query: query.toString() };
@@ -185,74 +199,225 @@ export interface SearchBody {
   source: "index" | "apple" | "none";
 }
 
-/** Podcast Index first; Apple when the index fails or finds nothing, within Apple's shared cap. */
+const APPLE_LOOKUPS = 8;
+
+/** Shows the index gave for an Apple id, kept in this instance for an hour: a chart's 30 lookups repeat across topics and searches. */
+const LOOKUP_KEPT_MS = 3_600_000;
+const LOOKUP_MAX = 2000;
+const lookups = new Map<number, { row: ShowRow; at: number }>();
+/** Lookups on their way, so charts that share a show ask for it once. */
+const asking = new Map<number, Promise<ShowRow | null | undefined>>();
+
+/** A show of the index by its Apple id: null when the index does not have it, undefined when it did not answer. */
+function indexShowByApple(appleId: number, deps: PodcastDeps): Promise<ShowRow | null | undefined> {
+  const now = (deps.now ?? Date.now)();
+  const kept = lookups.get(appleId);
+  if (kept && now - kept.at < LOOKUP_KEPT_MS) return Promise.resolve(kept.row);
+  const under = asking.get(appleId);
+  if (under) return under;
+  const work = (async () => {
+    try {
+      const ask = deps.lookup ?? deps.index;
+      const body = await ask("/podcasts/byitunesid", { id: String(appleId) });
+      const feed = (body as Raw | null)?.feed;
+      const row =
+        feed && typeof feed === "object" && !Array.isArray(feed)
+          ? showFromIndex(feed as Raw, deps.sign)
+          : null;
+      if (row) {
+        if (lookups.size >= LOOKUP_MAX) lookups.clear();
+        lookups.set(appleId, { row, at: now });
+      }
+      return row;
+    } catch (error) {
+      return error instanceof IndexError && error.code === "not_found" ? null : undefined;
+    }
+  })();
+  asking.set(appleId, work);
+  void work.finally(() => asking.delete(appleId));
+  return work;
+}
+
+/**
+ * Apple's order first, the index's pages second. Apple ranks by what people play, so a famous show
+ * leads (measured 27 Nov: The Daily was 7th and Serial 12th by the index alone). A show Apple lists
+ * stands as the index's own row, matched by Apple id or feed address, so it opens a page. One the
+ * index lacks has no page, so it comes last and never takes a place, or a feed, from one that has.
+ * `whole` is false when the index left a lookup unanswered.
+ */
+async function blend(
+  indexRows: ShowRow[],
+  apple: ShowRow[],
+  deps: PodcastDeps,
+): Promise<{ shows: ShowRow[]; whole: boolean }> {
+  const byApple = new Map(indexRows.flatMap((row) => (row.apple_id ? [[row.apple_id, row]] : [])));
+  const byFeed = new Map(indexRows.map((row) => [feedKey(row.feed_url), row]));
+  const known = (row: ShowRow): ShowRow | undefined =>
+    (row.apple_id ? byApple.get(row.apple_id) : undefined) ?? byFeed.get(feedKey(row.feed_url));
+  const missing = apple
+    .flatMap((row) => (row.apple_id && !known(row) ? [row.apple_id] : []))
+    .slice(0, APPLE_LOOKUPS);
+  const found = await Promise.all(missing.map((id) => indexShowByApple(id, deps)));
+  missing.forEach((id, i) => {
+    const hit = found[i];
+    if (hit) byApple.set(id, hit);
+  });
+  const led = apple.flatMap((row) => known(row) ?? []);
+  const unknown = apple.filter((row) => !known(row));
+  return {
+    shows: uniqueShows([...led, ...indexRows, ...unknown]).slice(0, SEARCH_MAX),
+    whole: !found.includes(undefined),
+  };
+}
+
+/**
+ * Podcast Index and Apple together, each within its cap. Apple busy or down while the index answered
+ * gives the index's list, and the index down gives Apple's, both for a short time; neither with an
+ * answer is an unfinished search, never a kept "no results".
+ */
 export async function searchShows(
   term: string,
   deps: PodcastDeps,
   /** Off where an Apple row is no use: a resolve keeps only shows the index knows. */
-  appleFallback = true,
+  askApple = true,
 ): Promise<ApiResult<SearchBody | ErrorBody>> {
-  let indexFailed = false;
-  try {
-    const body = await deps.index("/search/byterm", { q: term, max: String(SEARCH_MAX) });
-    const shows = uniqueShows(
-      listOf(body, "feeds")
-        .filter((feed) => feed.dead !== 1 && feed.dead !== true)
-        .map((feed) => showFromIndex(feed, deps.sign))
-        .filter((row): row is ShowRow => row !== null),
-    );
-    if (shows.length > 0) {
-      return {
-        status: 200,
-        body: { shows, source: "index" },
-        headers: edgeHeaders(EDGE_SECONDS.search),
-      };
+  /** The index's shows, or null when it failed. */
+  const fromIndex = async (): Promise<ShowRow[] | null> => {
+    try {
+      const body = await deps.index("/search/byterm", { q: term, max: String(SEARCH_MAX) });
+      return uniqueShows(
+        listOf(body, "feeds")
+          .filter((feed) => feed.dead !== 1 && feed.dead !== true)
+          .map((feed) => showFromIndex(feed, deps.sign))
+          .filter((row): row is ShowRow => row !== null),
+      );
+    } catch {
+      return null;
     }
-  } catch {
-    // A failing index falls through to Apple, as an empty one does.
-    indexFailed = true;
-  }
-  if (!appleFallback) {
-    // A failed search is unfinished, never a kept "no shows".
-    if (indexFailed) return failure(502, "upstream", "Search did not answer.");
-    return {
-      status: 200,
-      body: { shows: [], source: "none" },
-      headers: edgeHeaders(EDGE_SECONDS.search),
-    };
-  }
-  // Apple not asked or not answering is an unfinished search, never a kept "no results".
-  if (!(await deps.limit("podcasts:apple", APPLE_PER_MINUTE))) {
-    return failure(503, "rate_limited", "Search is busy. Try again in a minute.");
-  }
-  try {
-    const results = await deps.apple(term, SEARCH_MAX);
-    const shows = uniqueShows(
-      results
+  };
+  /** Apple's shows; one it words in a way we cannot read counts as Apple being down. */
+  const fromApple = async (
+    bucket: string,
+    perMinute: number,
+  ): Promise<ShowRow[] | "busy" | "down"> => {
+    if (!(await deps.limit(bucket, perMinute))) return "busy";
+    try {
+      return (await deps.apple(term, SEARCH_MAX))
         .map((result) => showFromApple(result, deps.sign))
-        .filter((row): row is ShowRow => row !== null),
-    );
-    return {
-      status: 200,
-      body: { shows, source: shows.length > 0 ? "apple" : "none" },
-      headers: edgeHeaders(EDGE_SECONDS.search_apple),
-    };
-  } catch {
-    return failure(502, "upstream", "Search did not answer.");
+        .filter((row): row is ShowRow => row !== null);
+    } catch {
+      return "down";
+    }
+  };
+  const answer = (
+    shows: ShowRow[],
+    source: SearchBody["source"],
+    seconds: number,
+  ): ApiResult<SearchBody> => ({
+    status: 200,
+    body: { shows, source: shows.length > 0 ? source : "none" },
+    headers: edgeHeaders(seconds),
+  });
+  const unfinished = () => failure(502, "upstream", "Search did not answer.");
+
+  if (!askApple) {
+    const rows = await fromIndex();
+    return rows ? answer(rows, "index", EDGE_SECONDS.search) : unfinished();
   }
+  const [indexRows, lead] = await Promise.all([
+    fromIndex(),
+    fromApple("podcasts:apple-lead", APPLE_LEAD_PER_MINUTE),
+  ]);
+  const indexed = indexRows !== null && indexRows.length > 0;
+  // The slots kept back go only to a search the index has nothing for.
+  const apple =
+    lead === "busy" && !indexed
+      ? await fromApple("podcasts:apple", APPLE_FALLBACK_PER_MINUTE)
+      : lead;
+  if (apple === "busy" || apple === "down") {
+    if (indexed) return answer(indexRows, "index", EDGE_SECONDS.degraded);
+    return apple === "busy"
+      ? failure(503, "rate_limited", "Search is busy. Try again in a minute.")
+      : unfinished();
+  }
+  if (indexRows === null) {
+    // The index is down: it is not asked again show by show, and its return is noticed within minutes.
+    const shows = uniqueShows(apple);
+    return shows.length > 0 ? answer(shows, "apple", EDGE_SECONDS.degraded) : unfinished();
+  }
+  const { shows, whole } = await blend(indexRows, apple, deps);
+  const seconds = indexed ? EDGE_SECONDS.search : EDGE_SECONDS.search_apple;
+  return answer(shows, indexed ? "index" : "apple", whole ? seconds : EDGE_SECONDS.degraded);
 }
 
 export const TRENDING_MAX = 30;
 
+/** Lookups under way at once in this instance, across charts: a cold Search page opens seven. */
+const CHART_LOOKUPS_AT_ONCE = 5;
+let chartLookups = 0;
+const waiting: (() => void)[] = [];
+
+/** `work` once one of the shared slots is free, first come first served. */
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (chartLookups >= CHART_LOOKUPS_AT_ONCE) {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  } else chartLookups++;
+  try {
+    return await work();
+  } finally {
+    // The slot is handed on, so the count drops only when no one waits.
+    const next = waiting.shift();
+    if (next) next();
+    else chartLookups--;
+  }
+}
+
+/** True for a topic Apple has a chart for; "" is the whole store's. */
+const charted = (topic: string): boolean => topic === "" || Object.hasOwn(APPLE_GENRES, topic);
+
+/** Apple's chart for a topic, each show opened as the index's own row; null when the chart is short or fails. */
+async function chartShows(
+  topic: string,
+  deps: PodcastDeps,
+): Promise<{ shows: ShowRow[]; complete: boolean } | null> {
+  if (!deps.chart) return null;
+  try {
+    const ids = await deps.chart(APPLE_GENRES[topic] ?? null, TRENDING_MAX);
+    const rows = await Promise.all(ids.map((id) => inTurn(() => indexShowByApple(id, deps))));
+    const shows = uniqueShows(rows.flatMap((row) => row ?? []));
+    if (shows.length < CHART_MIN) return null;
+    // Kept for hours only when the index answered every lookup, "I lack that show" included.
+    return { shows, complete: !rows.includes(undefined) };
+  } catch {
+    return null;
+  }
+}
+
+/** A chart with fewer shows than this is a broken one: the index's trending list answers instead. */
+const CHART_MIN = 5;
+
+/**
+ * A topic's shelf: Apple's chart for it (what people listen to), else the index's trending list
+ * when Apple fails or the topic has no genre.
+ */
 export async function trendingShows(
   params: URLSearchParams,
   deps: PodcastDeps,
 ): Promise<ApiResult<{ shows: ShowRow[] } | ErrorBody>> {
+  const topic = normalizeTerm(params.get("topic") ?? "");
+  const hasChart = charted(topic);
+  const chart = hasChart ? await chartShows(topic, deps) : null;
+  if (chart) {
+    return {
+      status: 200,
+      body: { shows: chart.shows },
+      headers: edgeHeaders(chart.complete ? EDGE_SECONDS.trending : EDGE_SECONDS.degraded),
+    };
+  }
   const query: Record<string, string> = {
     max: String(TRENDING_MAX),
     lang: params.get("lang") ?? "en",
   };
-  const topic = params.get("topic");
   if (topic) query.cat = topic;
   try {
     const body = await deps.index("/podcasts/trending", query);
@@ -261,7 +426,9 @@ export async function trendingShows(
         .map((feed) => showFromIndex(feed, deps.sign))
         .filter((row): row is ShowRow => row !== null),
     );
-    return { status: 200, body: { shows }, headers: edgeHeaders(EDGE_SECONDS.trending) };
+    // Standing in for a chart that failed, the list is kept briefly, so the chart is back in minutes.
+    const seconds = hasChart ? EDGE_SECONDS.degraded : EDGE_SECONDS.trending;
+    return { status: 200, body: { shows }, headers: edgeHeaders(seconds) };
   } catch (error) {
     return indexFailure(error);
   }

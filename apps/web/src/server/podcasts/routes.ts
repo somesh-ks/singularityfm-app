@@ -208,13 +208,26 @@ const lookups = new Map<number, { row: ShowRow; at: number }>();
 /** Lookups on their way, so charts that share a show ask for it once. */
 const asking = new Map<number, Promise<ShowRow | null | undefined>>();
 
+/** The show kept from an earlier lookup, while it is fresh. */
+function keptShow(appleId: number, deps: PodcastDeps): ShowRow | undefined {
+  const kept = lookups.get(appleId);
+  return kept && (deps.now ?? Date.now)() - kept.at < LOOKUP_KEPT_MS ? kept.row : undefined;
+}
+
+/** The show when it is kept or already asked for, so nothing new goes out; undefined when it is neither. */
+function showUnderWay(
+  appleId: number,
+  deps: PodcastDeps,
+): Promise<ShowRow | null | undefined> | undefined {
+  const kept = keptShow(appleId, deps);
+  return kept ? Promise.resolve(kept) : asking.get(appleId);
+}
+
 /** A show of the index by its Apple id: null when the index does not have it, undefined when it did not answer. */
 function indexShowByApple(appleId: number, deps: PodcastDeps): Promise<ShowRow | null | undefined> {
-  const now = (deps.now ?? Date.now)();
-  const kept = lookups.get(appleId);
-  if (kept && now - kept.at < LOOKUP_KEPT_MS) return Promise.resolve(kept.row);
-  const under = asking.get(appleId);
+  const under = showUnderWay(appleId, deps);
   if (under) return under;
+  const now = (deps.now ?? Date.now)();
   const work = (async () => {
     try {
       const ask = deps.lookup ?? deps.index;
@@ -354,13 +367,26 @@ export const TRENDING_MAX = 30;
 
 /** Lookups under way at once in this instance, across charts: a cold Search page opens seven. */
 const CHART_LOOKUPS_AT_ONCE = 5;
+/** Longest a lookup waits for its turn, so a slow index costs a chart seconds, not a queue's length. */
+export const CHART_WAIT_MS = 10_000;
 let chartLookups = 0;
 const waiting: (() => void)[] = [];
 
-/** `work` once one of the shared slots is free, first come first served. */
+/** `work` once one of the shared slots is free, first come first served; it throws past the wait. */
 async function inTurn<T>(work: () => Promise<T>): Promise<T> {
   if (chartLookups >= CHART_LOOKUPS_AT_ONCE) {
-    await new Promise<void>((resolve) => waiting.push(resolve));
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      // Taken out of the queue, so it is never asked for after its chart has answered.
+      const timer = setTimeout(() => {
+        waiting.splice(waiting.indexOf(start), 1);
+        reject(new Error("No turn came in time."));
+      }, CHART_WAIT_MS);
+      waiting.push(start);
+    });
   } else chartLookups++;
   try {
     return await work();
@@ -370,6 +396,23 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
     if (next) next();
     else chartLookups--;
   }
+}
+
+/** Chart lookups waiting or under way, so charts that share a show take one slot for it. */
+const queued = new Map<number, Promise<ShowRow | null | undefined>>();
+
+/**
+ * `indexShowByApple` for a chart: only a new call to the index waits for a slot. No turn is no answer,
+ * unless a search has brought the show in meanwhile.
+ */
+function chartShow(appleId: number, deps: PodcastDeps): Promise<ShowRow | null | undefined> {
+  const under = showUnderWay(appleId, deps) ?? queued.get(appleId);
+  if (under) return under;
+  const work = inTurn(() => indexShowByApple(appleId, deps))
+    .catch(() => keptShow(appleId, deps))
+    .finally(() => queued.delete(appleId));
+  queued.set(appleId, work);
+  return work;
 }
 
 /** True for a topic Apple has a chart for; "" is the whole store's. */
@@ -383,7 +426,7 @@ async function chartShows(
   if (!deps.chart) return null;
   try {
     const ids = await deps.chart(APPLE_GENRES[topic] ?? null, TRENDING_MAX);
-    const rows = await Promise.all(ids.map((id) => inTurn(() => indexShowByApple(id, deps))));
+    const rows = await Promise.all(ids.map((id) => chartShow(id, deps)));
     const shows = uniqueShows(rows.flatMap((row) => row ?? []));
     if (shows.length < CHART_MIN) return null;
     // Kept for hours only when the index answered every lookup, "I lack that show" included.

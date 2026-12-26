@@ -68,6 +68,8 @@ export function rowOf(element: Element): PodcastRow | undefined {
 export function drawRows(list: HTMLElement, rows: readonly PodcastRow[]): void {
   const template = document.querySelector<HTMLTemplateElement>("template[data-podcast-row]");
   if (!template) return;
+  // A grid draws the cover several times a row's size, so it keeps the route's 512.
+  const grid = list.closest('[data-view="grid"]') !== null;
   list.replaceChildren(
     ...rows.map((row) => {
       const item = template.content.firstElementChild?.cloneNode(true) as HTMLElement;
@@ -77,7 +79,7 @@ export function drawRows(list: HTMLElement, rows: readonly PodcastRow[]): void {
       const facts = item.querySelector<HTMLElement>("[data-row-facts]");
       const target = inApp(row.href);
       if (link && target) link.href = target;
-      if (image && row.cover) image.src = listCover(row.cover);
+      if (image && row.cover) image.src = grid ? row.cover : listCover(row.cover);
       else image?.remove();
       if (title) title.textContent = row.title;
       if (facts) facts.textContent = row.facts;

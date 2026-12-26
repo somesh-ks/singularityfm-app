@@ -3,7 +3,7 @@ import { copy, del, head, put } from "@vercel/blob";
 import type { APIRoute } from "astro";
 import { guardAdmin } from "../../server/adminGuard";
 import { anthropicBilledDays } from "../../server/anthropicBilling";
-import { createVercelBlobStore, readStored } from "../../server/blobStore";
+import { openBlobStore, readStored } from "../../server/blobStore";
 import { readBlobCredentials } from "../../server/config";
 import { contentCostRecords, contentPrices } from "../../server/contentSources";
 import { bundledCostRecords, bundledPrices } from "../../server/costSource";
@@ -33,7 +33,7 @@ async function siteRecords(
 ): Promise<CostRecord[] | null> {
   const credentials = readBlobCredentials(process.env, () => request.headers.get(OIDC_HEADER));
   if (!credentials) return null;
-  const store = createVercelBlobStore(credentials, { head, put, copy, del }, fetch);
+  const store = openBlobStore(credentials, { head, put, copy, del }, fetch);
   const months = new Set<string>();
   for (let day = 0; day < days; day += 28) {
     const at = new Date(now.getTime() - day * 86_400_000).toISOString();

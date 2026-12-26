@@ -20,7 +20,7 @@ import {
 import { usageStoreFor } from "../audio/usageBlob.js";
 import type { CommandContext, CommandRun } from "../context.js";
 import type { BlobClient } from "../publish/blob.js";
-import { createVercelBlobClient } from "../publish/blob.js";
+import { contentStoreFrom, NO_STORE } from "../publish/contentStore.js";
 import type { DigestAudioOutcome } from "../publish/publishAudio.js";
 import { publishAudio } from "../publish/publishAudio.js";
 
@@ -59,15 +59,9 @@ export const defaultAudioDeps: AudioCommandDeps = {
       transientRetries: 2,
     }),
   createBlob: (ctx) => {
-    // A long-lived token wins; otherwise the OIDC pair pulled with `vercel env pull`.
-    if (ctx.env.BLOB_READ_WRITE_TOKEN) return createVercelBlobClient(ctx.env.BLOB_READ_WRITE_TOKEN);
-    const { VERCEL_OIDC_TOKEN: oidcToken, BLOB_STORE_ID: storeId } = ctx.env;
-    if (!oidcToken || !storeId) {
-      throw new Error(
-        "BLOB_READ_WRITE_TOKEN is not set (nor VERCEL_OIDC_TOKEN with BLOB_STORE_ID, from `vercel env pull`).",
-      );
-    }
-    return createVercelBlobClient({ oidcToken, storeId });
+    const store = contentStoreFrom(ctx.env);
+    if (store === null) throw new Error(NO_STORE);
+    return store;
   },
 };
 

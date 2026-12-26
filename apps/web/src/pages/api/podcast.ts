@@ -1,6 +1,6 @@
 import { copy, del, head, put } from "@vercel/blob";
 import type { APIRoute } from "astro";
-import { createVercelBlobStore } from "../../server/blobStore";
+import { openBlobStore } from "../../server/blobStore";
 import { readBlobCredentials } from "../../server/config";
 import { purgeContentAtEdge } from "../../server/contentRepo";
 import { contentEpisodeIds, contentEpisodeRegenerations } from "../../server/contentSources";
@@ -38,7 +38,7 @@ export const POST: APIRoute = ({ request, url }) =>
           );
           if (!credentials) return;
           await addTombstone(
-            createVercelBlobStore(credentials, { head, put, copy, del }, fetch),
+            openBlobStore(credentials, { head, put, copy, del }, fetch),
             id,
             Date.now(),
           );

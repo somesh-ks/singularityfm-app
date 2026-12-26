@@ -1,10 +1,12 @@
+import { type R2Env, type R2Settings, readR2Settings, usesR2 } from "@singularityfm/core/r2";
 import { DEFAULT_SECOND_VOICE } from "@singularityfm/engine/segments";
+import site from "../../../../site.json" with { type: "json" };
 
 /**
  * The environment the API routes need. All are Vercel environment variables. Generate and status use
  * the GitHub token and repository; narrate uses everything from the Speechify key down.
  */
-export interface ServerEnv {
+export interface ServerEnv extends R2Env {
   /** Neon Postgres (D149); the config store is used only with SINGULARITY_CONFIG_STORE=postgres too. */
   DATABASE_URL?: string;
   SINGULARITY_CONFIG_STORE?: string;
@@ -78,7 +80,10 @@ export function secretsOf(config: ServerConfig | null): string[] {
  * How the function proves itself to Vercel Blob: the store's long-lived token, or the short-lived
  * OIDC token Vercel issues together with the store id.
  */
-export type BlobCredentials = { token: string } | { oidcToken: string; storeId: string };
+export type VercelBlobCredentials = { token: string } | { oidcToken: string; storeId: string };
+
+/** The content store's credentials: Vercel Blob's, or the R2 bucket's (D406). */
+export type BlobCredentials = VercelBlobCredentials | { r2: R2Settings };
 
 export interface NarrateConfig {
   blob: BlobCredentials;
@@ -106,11 +111,18 @@ function credential(value: string | null | undefined): string | undefined {
  * The read-write token wins when it is set (D26). Otherwise the store id with an OIDC token, which a
  * deployed function receives per request in a header rather than in its environment, so the route
  * passes a way to read that header. It is only called when nothing else is configured.
+ *
+ * With the switch on R2 the bucket's settings are the only ones read, and one missing is null, never
+ * the Blob token: a site that wrote to Blob while the jobs write to R2 would split the content.
  */
 export function readBlobCredentials(
   env: ServerEnv,
   requestOidcToken?: () => string | null,
 ): BlobCredentials | null {
+  if (usesR2(env)) {
+    const r2 = readR2Settings(env, site.files);
+    return r2 && { r2 };
+  }
   const token = credential(env.BLOB_READ_WRITE_TOKEN);
   if (token) return { token };
   const storeId = credential(env.BLOB_STORE_ID);
@@ -160,12 +172,13 @@ export function readVoiceIdB(env: ServerEnv): string | undefined | null {
 const STORE_NAME = /^[A-Za-z0-9]{8,64}$/;
 
 /**
- * The public address of the Blob store, worked out from configuration alone, or null when it cannot
+ * The public address of the content store: the R2 host site.json names, or Vercel Blob's, worked out from configuration alone, or null when it cannot
  * be. The store's name is the fourth part of a read-write token ("vercel_blob_rw_<name>_<secret>")
  * and the store id without its "store_" prefix, and it is not a secret: it is in every audio URL the
  * page plays. The lookup uses this to say where a segment's file would be without asking the store.
  */
 export function readPublicBlobBase(env: ServerEnv): string | null {
+  if (usesR2(env)) return site.files;
   const token = credential(env.BLOB_READ_WRITE_TOKEN);
   const fromToken = token?.startsWith("vercel_blob_rw_") ? token.split("_")[3] : undefined;
   const fromId = credential(env.BLOB_STORE_ID)?.replace(/^store_/, "");
@@ -203,6 +216,7 @@ export function readNarrateConfig(
 
 export function blobSecretsOf(credentials: BlobCredentials | null): string[] {
   if (!credentials) return [];
+  if ("r2" in credentials) return [credentials.r2.accessKeyId, credentials.r2.secretAccessKey];
   return "token" in credentials ? [credentials.token] : [credentials.oidcToken];
 }
 

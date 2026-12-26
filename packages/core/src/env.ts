@@ -17,6 +17,11 @@ export const Env = z.object({
   /** Short-lived Blob credentials from `vercel env pull`; used when no long-lived token is set. */
   VERCEL_OIDC_TOKEN: optionalString,
   BLOB_STORE_ID: optionalString,
+  /** "r2" keeps the content store in Cloudflare R2 (D406); the R2 settings alone never do. */
+  SINGULARITY_BLOB_STORE: optionalString,
+  R2_ENDPOINT: optionalString,
+  R2_ACCESS_KEY_ID: optionalString,
+  R2_SECRET_ACCESS_KEY: optionalString,
   /** Account token the audio workflow uses to run `vercel link` and `vercel env pull`. */
   VERCEL_TOKEN: optionalString,
   /** The token the site dispatches workflows and writes the RUN_CRON variable with (D259). */

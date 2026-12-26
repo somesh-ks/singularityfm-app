@@ -1,0 +1,98 @@
+import { createR2Client } from "@singularityfm/core/r2";
+import { FAKE_R2, fakeBucket } from "@singularityfm/core/r2-test-server";
+import { describe, expect, it } from "vitest";
+import site from "../../../../site.json" with { type: "json" };
+import { updateCurrent } from "./blobStore";
+import { blobSecretsOf, readBlobCredentials, readPublicBlobBase } from "./config";
+import { createR2BlobStore } from "./r2BlobStore";
+
+const JSON_FILE = { contentType: "application/json", cacheSeconds: 60 };
+
+function open() {
+  const bucket = fakeBucket();
+  const store = createR2BlobStore(
+    FAKE_R2,
+    (url, init) => bucket.fetch(url, init),
+    createR2Client(FAKE_R2, { fetch: bucket.fetch }),
+  );
+  return { bucket, store };
+}
+
+describe("the R2 narrate store", () => {
+  // The narration marker: two requests find the same abandoned marker. If both could clear it, both
+  // would narrate the briefing and pay for it twice.
+  it("lets only one of two requests clear an abandoned marker", async () => {
+    const { store } = open();
+    await store.create("audio/x.lock", "old", JSON_FILE);
+    const seen = await store.head("audio/x.lock");
+    if (!seen) throw new Error("the marker was not stored");
+    expect(await Promise.all([store.delIfUnchanged(seen), store.delIfUnchanged(seen)])).toEqual(
+      expect.arrayContaining([true, false]),
+    );
+    expect(await store.create("audio/x.lock", "new", JSON_FILE)).toBe(true);
+    expect(await store.delIfUnchanged(seen)).toBe(false);
+    expect(await store.head("audio/x.lock")).not.toBeNull();
+  });
+
+  // The month's character count: a write on a stale read erases a charge (2026-11-04).
+  it("keeps both changes when two writers update one document at once", async () => {
+    const { bucket, store } = open();
+    bucket.seed("state/usage.json", "[]");
+    const add = (name: string) =>
+      updateCurrent(store, "state/usage.json", JSON_FILE, (text) =>
+        JSON.stringify([...JSON.parse(text ?? "[]"), name]),
+      );
+    await Promise.all([add("a"), add("b")]);
+    expect(JSON.parse(bucket.text("state/usage.json") ?? "[]").sort()).toEqual(["a", "b"]);
+    // Read from the bucket, never through the public address and its cache.
+    expect(bucket.calls.some((call) => call.startsWith("GET state/"))).toBe(true);
+  });
+});
+
+describe("taking over a narration left unfinished", () => {
+  // Two takers would each pay to narrate the same briefing.
+  it("lets one contender through again after a delete that failed", async () => {
+    const bucket = fakeBucket();
+    let deletes = 0;
+    const client = createR2Client(FAKE_R2, {
+      fetch: async (url, init) =>
+        init.method === "DELETE" && deletes++ === 0
+          ? new Response("", { status: 403 })
+          : bucket.fetch(url, init),
+    });
+    const store = createR2BlobStore(FAKE_R2, bucket.fetch, client);
+    bucket.seed("marker.json", "{}");
+    const first = await store.head("marker.json");
+    if (!first) throw new Error("no marker");
+    await expect(store.delIfUnchanged(first)).rejects.toThrow();
+    const left = await store.head("marker.json");
+    if (!left) throw new Error("no marker");
+    // Both read the same leftover before either claims it, and the first claim's delete fails too.
+    deletes = 0;
+    await expect(store.delIfUnchanged(left)).rejects.toThrow();
+    expect(await store.delIfUnchanged(left)).toBe(false);
+  });
+});
+
+describe("the site's store settings", () => {
+  const blob = { BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_abcdefgh_secret" };
+  const r2 = {
+    R2_ENDPOINT: "https://abc123.r2.cloudflarestorage.com/podcast",
+    R2_ACCESS_KEY_ID: "id-value",
+    R2_SECRET_ACCESS_KEY: "secret-value",
+  };
+
+  it("stays on Vercel Blob until the switch says r2, whatever keys are set", () => {
+    expect(readBlobCredentials({ ...blob, ...r2 })).toEqual({ token: blob.BLOB_READ_WRITE_TOKEN });
+    expect(readPublicBlobBase({ ...blob, ...r2 })).toContain("vercel-storage.com");
+  });
+
+  it("uses R2 alone once switched, and is unavailable rather than half on Blob", () => {
+    const on = { SINGULARITY_BLOB_STORE: "r2" };
+    const credentials = readBlobCredentials({ ...blob, ...r2, ...on });
+    expect(credentials).toMatchObject({ r2: { publicBase: site.files } });
+    expect(blobSecretsOf(credentials)).toEqual(["id-value", "secret-value"]);
+    expect(readPublicBlobBase({ ...blob, ...on })).toBe(site.files);
+    expect(readBlobCredentials({ ...blob, ...on })).toBeNull();
+  });
+});

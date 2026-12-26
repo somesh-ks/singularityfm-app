@@ -4,6 +4,7 @@ One note per session, newest first. Read a note only to learn why something was 
 
 | Date | Note | Summary |
 | :--- | :--- | :--- |
+| 2026-12-26 | [R2 content store](2026-12-26-r2-content-store.md) | The content store can move from Vercel Blob to Cloudflare R2 behind a switch that is off, with a tool that copies it both ways (D406) |
 | 2026-11-27 | [First run and import](2026-11-27-first-run-and-import.md) | First run steps, one forgiving Add a show field with a server resolver, OPML and backup, History |
 | 2026-11-27 | [Show pages and the headline list](2026-11-27-show-pages-and-headline-list.md) | Slice 3: show and episode pages, the device store and player rules for any show; a podcast page is headlines with times, no tabs, a name strip (D403) |
 | 2026-11-26 | [PostHog with opt-in replay](2026-11-26-posthog-opt-in.md) | PostHog EU counts everyone cookieless through `/api/ph`; a Privacy switch opts in to a stored id and replay (D400) |

@@ -1,0 +1,60 @@
+name: store-copy
+
+# Copies the content store between Vercel Blob and Cloudflare R2 (D406, docs/runbook.md section 17).
+# By hand only. The `count` step writes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: The store to copy to. It must not be the one in use.
+        type: choice
+        options: [r2, blob]
+        default: r2
+      step:
+        description: Count the files, copy them, or point the share links at that store.
+        type: choice
+        options: [count, copy, links]
+        default: count
+
+# The run's own group: a digest is never written while the store is copied.
+concurrency:
+  group: singularity
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    # The workflow file can be started from any branch; the credentials go to main's code only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter @singularityfm/engine...
+      - name: Copy
+        shell: bash
+        env:
+          TO: ${{ inputs.to }}
+          STEP: ${{ inputs.step }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          copy_args=(--to "$TO")
+          [ "$STEP" = "copy" ] && copy_args+=(--apply)
+          [ "$STEP" = "links" ] && copy_args+=(--links)
+          pnpm run --silent singularity -- store-copy "${copy_args[@]}"

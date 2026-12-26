@@ -14,11 +14,11 @@ Updated 2026-11-27. Rewrite, never append.
 - Vercel deploys `main`. CI: checks, audit, browser shards by path (D393). Review by tier (D192, D292).
 - Styles (D306, D310, D314, D315, D319): Halloween and Expressive, a Hue slider, live covers. closed when: he OKs the stills ([ghost states](https://claude.ai/artifact/MVNhZmVMk4kYNu2tJbHRPp), [disabled](https://claude.ai/artifact/Kc7RaKbskg5UeGULwwKtU8)) and a style change on his phone recolours every page with no flash and survives a restart, and a press on the Library view toggle and a toast action beats hover.
 
-- Avatar, Settings (D335, D344), Mood (D327), taps (D353): merged. closed when: his phone's shows come home.
+- Avatar, Settings (D335, D344), Mood (D327), taps (D353). closed when: his phone's shows come home.
 
 ## Tests
 
-Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
+Unit (CI): 396 files, 5,679 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
 
 ## Not working or unverified
 
@@ -26,7 +26,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - PostHog (D400), events live. closed when: an opt-in replays.
 - D396 routes, D403 shows, D404 skip: fixtures. closed when: 200s with his keys; his phone resumes one, skips onto talk.
 - First run, OPML, Add a show (slice 6): fixtures. closed when: his phone adds a show from a Spotify link and imports an OPML.
-- D391: Play is the glyph alone. closed when: on his Android, Play keeps one size as it loads and plays.
+- D391: Play is the glyph alone. closed when: on his Android, Play keeps one size as it loads.
 - D318 edge cache. closed when: a week of his loads is mostly HIT or STALE.
 - Guardrails (D360): #673 merged; `secrets:push` waits. closed when: Health's Budgets are fresh.
 - Rewrite (D376), Stories (D377). closed when: his next rewrite fetches in 1 min, plays at 0:00; 20 stories at 5 min air in 5.5.
@@ -41,7 +41,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - Config snapshot (D300): `snapshot.yml` writes `config_snapshots` each Sunday; untried. closed when: it ran once and `config restore` on a copy rebuilds the rows.
 - Edge purge waits from the run's last save (#590, D318). closed when: a Catch up's `content` log says `waiting N s` under 30 and its Library entry opens on the new page
 - Queue (D346, D357), dock swipes (D359). The red strip's fix (#659) assumes Chrome's 8 px slop. closed when: on his Android a swipe shows a red strip, the player's swipes are silent, and the bar's pull fades to its target, line at bottom, no ring after a tap.
-- Player ⋮ menu and Saved (D309, #580): checked in Chromium only. closed when: held press, the speed screen and Settings > Saved work on his Android Chrome.
+- Player ⋮ menu and Saved (D309, #580): Chromium only. closed when: held press, the speed screen and Settings > Saved work on his Android Chrome.
 - Voice list (D276). closed when: his iPhone plays a voice from its list.
 - Copy says podcast (D211). closed when: the next daily does.
 - More menu (D214); Catch up album, Share circle, cards (D219); long press, haptics (D264, D273); push ping (D284). closed when: signed off.
@@ -67,7 +67,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - YouTube text: Firecrawl and Gemini transcripts answered live; no full run used either. closed when: a digest has a YouTube finalist with `extract_method` captions or transcription.
 - D145, D202 ([hardening](engineering/hardening.md)): health runs daily and `health-warnings` opened on 10-26; only the phone is unseen. closed when: a phone app loads a deploy itself.
 - Phone downloads (D127, D281): Blob CORS. closed when: Play works in airplane mode.
-- Library month label (D288) sticks under the app bar. closed when: his phone scrolls the list with no gap or jump.
+- Library month label (D288) sticks under the app bar. closed when: his phone scrolls it with no gap.
 - WebKit: the iPhone `@smoke` set (`PLAYER_WEBKIT=1`) never ran. closed when: an iPhone passes it.
 - Time zone (D100, D239) only faked; `sinceLabel`, `pendingAudio` and `podcast/select` still use Stockholm's today. closed when: a run across a clock change publishes on the right day.
 - Config saves go through the config store (D149, D296); with the store off, `/api/config` answers 503. Never seen live: `topic.scope`, rename or move, a batch adding a topic with sources, a blocked domain, votes, Regenerate with topics, episode delete or regenerate. closed when: each shows in the store row and on a second device.
@@ -75,7 +75,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - Owner config out of git (D296, merged). The 11-02 dry run's gate log said `config store:` and it published. closed when: the Vercel build log says `store on; from the store:`, audio publishing keeps the owner's voice, and the cron answers 200.
 - Config store (D149, D296): Vercel has `SINGULARITY_CONFIG_STORE` and `DATABASE_URL` (checked 11-01); the Actions variable is unreadable, so `health` faults `config_store_split` when the site and runs disagree. closed when: a phone's edit shows on a laptop and health passes the config-store line.
 - Live `SINGULARITY_GH_TOKEN` write access untested. closed when: Generate dispatches.
-- 46 older items are parked in history (`#parked`; [2026-10-31 trim](history/2026-10-31-state-trim.md), [11-23](history/2026-11-23-podcast-routes.md)). closed when: each closes.
+- 46 older items are in history (`#parked`; [2026-10-31 trim](history/2026-10-31-state-trim.md), [11-23](history/2026-11-23-podcast-routes.md)). closed when: each closes.
 
 ## Known risks
 
@@ -88,7 +88,8 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 ## Next
 
 1. Free the lane in the hold (D209): step 1 is built (#399); steps 2, 4 and 5 are not. Run.yml's "Settle batches" step settles a batch left open. closed when: a scheduled run's write stage logs "Writer first pass by batch" with `back` above 0, and a run that gave up on a batch logs "Settled a batch the run had left open".
-2. Owner, only he can do these (closed when: each line closes):
+2. Owner only (closed when: each line closes):
+   - R2 store (D406), off: runbook 17. closed when: its step 8 passes.
    - `secrets:push` (Guardrails). closed when: those Unverified lines close.
    - Settings > General: tick "Automatically delete head branches". closed when: the repo API shows `delete_branch_on_merge` true.
    - Deploy Hook secret `VERCEL_DEPLOY_HOOK_WEB`, hourly deploy check (D375 amendment). closed when: it exists and `deploy-due.yml` ran green once.

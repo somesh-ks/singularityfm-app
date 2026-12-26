@@ -1,0 +1,150 @@
+import { createR2Client } from "@singularityfm/core/r2";
+import { FAKE_R2, type FakeBucket, fakeBucket } from "@singularityfm/core/r2-test-server";
+import { describe, expect, it } from "vitest";
+import site from "../../../../site.json" with { type: "json" };
+import { makeStoreCopyCommand } from "../commands/storeCopy.js";
+import type { CommandContext } from "../context.js";
+import { contentStoreFrom, createR2BlobClient } from "./contentStore.js";
+import { CONTENT_MANIFEST_KEY, sha256 } from "./contentSync.js";
+import { copyStore } from "./storeCopy.js";
+
+const OLD = "https://old.public.blob.vercel-storage.com";
+const NEW = FAKE_R2.publicBase;
+const HOUR = 3_600_000;
+
+/** A store with one digest whose file names its audio by full address, as production's do. */
+function store(base: string) {
+  const bucket = fakeBucket();
+  const settings = { ...FAKE_R2, publicBase: base };
+  const client = createR2BlobClient(settings, createR2Client(settings, { fetch: bucket.fetch }));
+  const read = (url: string) =>
+    bucket.fetch(url.replace(base, FAKE_R2.publicBase), { method: "GET" });
+  return { bucket, end: { client, base }, read };
+}
+
+const digest = (base: string) => `---\naudio:\n  url: ${base}/audio/2026-12-25.abc.mp3\n---\nText`;
+const hash = (text: string | null) => sha256(new TextEncoder().encode(text ?? ""));
+
+function fill(bucket: FakeBucket, base: string): void {
+  const at = bucket.clock.now - HOUR;
+  bucket.seed("content/Digests/2026-12-25.md", digest(base), at);
+  bucket.seed("audio/2026-12-25.abc.mp3", new Uint8Array([1, 2, 255]), at);
+  bucket.seed("audio/2026-12-25.json", JSON.stringify({ url: `${base}/audio/x.mp3` }), at);
+  bucket.seed("reads/copy-1.json", "{}", at);
+  const files = { "Digests/2026-12-25.md": hash(digest(base)) };
+  bucket.seed(CONTENT_MANIFEST_KEY, JSON.stringify({ version: 1, updated_at: "x", files }), at);
+}
+
+describe("copyStore", () => {
+  it("counts without writing until it is told to apply", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    const planned = await copyStore({ from: from.end, to: to.end, apply: false, fetch: from.read });
+    expect(planned.copied).toHaveLength(3);
+    expect(to.bucket.objects.size).toBe(0);
+  });
+
+  // A digest keeps its audio's full address: copied as it is, every old briefing would go on
+  // playing from the store being left, and stop the day that store is blocked.
+  it("points the files at the new address and gives the manifest their new hashes", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    const result = await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    expect(result.rewritten).toBe(2);
+    expect([...to.bucket.objects.keys()].some((key) => key.startsWith("reads/"))).toBe(false);
+    const moved = to.bucket.text("content/Digests/2026-12-25.md");
+    expect(moved).toBe(digest(NEW));
+    const manifest = JSON.parse(to.bucket.text(CONTENT_MANIFEST_KEY) ?? "{}");
+    expect(manifest.files["Digests/2026-12-25.md"]).toBe(hash(moved));
+    expect(to.bucket.objects.get("audio/2026-12-25.abc.mp3")?.body).toEqual(
+      new Uint8Array([1, 2, 255]),
+    );
+  });
+
+  // The pass just before the switch must bring what changed since the first one, and keep the rest.
+  it("copies only what changed when it runs again", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    from.bucket.clock.now += HOUR;
+    to.bucket.clock.now += 2 * HOUR;
+    const text = `${digest(OLD)} edited`;
+    from.bucket.seed("content/Digests/2026-12-25.md", text);
+    const files = { "Digests/2026-12-25.md": hash(text) };
+    from.bucket.seed(CONTENT_MANIFEST_KEY, JSON.stringify({ version: 1, updated_at: "y", files }));
+    const again = await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    expect(again.copied).toEqual(["content/Digests/2026-12-25.md"]);
+    const manifest = JSON.parse(to.bucket.text(CONTENT_MANIFEST_KEY) ?? "{}");
+    expect(manifest.files["Digests/2026-12-25.md"]).toBe(hash(`${digest(NEW)} edited`));
+  });
+
+  // Going back to Blob, a write for each file it still has could pass its monthly limit and block it.
+  it("writes nothing for files the other store already holds", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    from.bucket.calls.length = 0;
+    const back = await copyStore({ from: to.end, to: from.end, apply: true, fetch: to.read });
+    expect(from.bucket.calls.filter((call) => call.startsWith("PUT"))).toEqual([
+      `PUT ${CONTENT_MANIFEST_KEY}`,
+    ]);
+    expect(back.already).toBe(back.copied.length);
+    expect(from.bucket.text("content/Digests/2026-12-25.md")).toBe(digest(OLD));
+  });
+
+  // A charge made seconds before the last copy, read through the CDN, would come over as it was.
+  it("reads a file written moments ago from the store, not its public address", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    from.bucket.seed("state/usage.json", "[2]");
+    const now = () => from.bucket.clock.now + 5_000;
+    const stale = async (url: string) =>
+      url.endsWith("usage.json") ? new Response("[1]") : from.read(url);
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch: stale, now });
+    expect(to.bucket.text("state/usage.json")).toBe("[2]");
+  });
+
+  it("stops on a file that does not match the manifest, before it writes a manifest", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    from.bucket.seed("content/Digests/2026-12-25.md", "half written");
+    await expect(
+      copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read }),
+    ).rejects.toThrow("does not match the manifest");
+    expect(to.bucket.text(CONTENT_MANIFEST_KEY)).toBeNull();
+  });
+});
+
+describe("the store switch", () => {
+  const context = (env: Record<string, string>) => {
+    const errors: string[] = [];
+    const log = { error: (line: string) => errors.push(line), info: () => {}, warn: () => {} };
+    return { errors, ctx: { env, log, root: ".", json: false } as unknown as CommandContext };
+  };
+
+  // Falling back to Blob would leave the site reading one store while the jobs write the other.
+  it("throws rather than fall back to Blob when an R2 setting is missing", () => {
+    const env = { SINGULARITY_BLOB_STORE: "r2", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x_y" };
+    expect(() => contentStoreFrom(env)).toThrow("R2_ENDPOINT, R2_ACCESS_KEY_ID");
+    expect(contentStoreFrom({ BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x_y" })).not.toBeNull();
+    expect(contentStoreFrom({})).toBeNull();
+  });
+
+  // Once R2 is live, a copy from Blob would put last month's files over today's.
+  it("refuses to copy over the store in use", async () => {
+    const to = store(site.files);
+    const from = store(OLD);
+    fill(from.bucket, OLD);
+    const command = makeStoreCopyCommand({ r2: to.end.client, blob: from.end.client });
+    const live = context({ SINGULARITY_BLOB_STORE: "r2" });
+    expect(await command(["--to", "r2", "--apply"], live.ctx)).toBe(1);
+    expect(live.errors[0]).toContain("is the store in use");
+    expect(to.bucket.objects.size).toBe(0);
+  });
+});

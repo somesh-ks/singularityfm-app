@@ -37,7 +37,8 @@ import {
   type PodcastStory,
   type ScriptWriter,
 } from "../podcast/types.js";
-import { type BlobClient, createVercelBlobClient } from "../publish/blob.js";
+import type { BlobClient } from "../publish/blob.js";
+import { contentStoreFrom } from "../publish/contentStore.js";
 import { hasWorkspaceBaseline } from "../publish/contentWorkspace.js";
 import { publishEpisodeIndex } from "../publish/episodeIndex.js";
 import { loadScheduleZone } from "../schedule/store.js";
@@ -78,10 +79,6 @@ export function splitResumeFrom(raw: string): { request: string; resumeFrom?: st
   } catch {
     return { request: raw };
   }
-}
-
-function blobClientFrom(token: string | undefined): BlobClient | null {
-  return token ? createVercelBlobClient(token) : null;
 }
 
 /** The script writer: the podcast_script chain (Sonnet, then Gemini Flash), with its own opening and rewrite steps. */
@@ -276,7 +273,7 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
         }
         await refreshEpisodeIndex(
           ctx,
-          deps.blob ?? blobClientFrom(ctx.env.BLOB_READ_WRITE_TOKEN),
+          deps.blob ?? contentStoreFrom(ctx.env),
           outcome,
           values["no-push"] !== true,
         );
@@ -308,7 +305,7 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
       // A new episode's script (Catch up or a regeneration) is copied to Blob as it is written, so it
       // can be heard before the commit is deployed. Best effort: without the token or the run id
       // there is just no live copy.
-      const blobClient = deps.blob ?? blobClientFrom(ctx.env.BLOB_READ_WRITE_TOKEN);
+      const blobClient = deps.blob ?? contentStoreFrom(ctx.env);
       // Set by Actions on every run; the context's parsed env does not carry it.
       const runId = process.env.GITHUB_RUN_ID;
       const makeStream =

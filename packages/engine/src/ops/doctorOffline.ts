@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { type Env, loadModelRouting, Preferences, STATE_FILES } from "@singularityfm/core";
+import { missingR2Settings, usesR2 } from "@singularityfm/core/r2";
 import { z } from "zod";
 import { loadQueries } from "../fetch/queries.js";
 import type { GitRunner } from "../git/runGit.js";
@@ -250,14 +251,26 @@ const KEYS: readonly KeySpec[] = [
   },
 ];
 
+const R2_HINT = "Nothing can be read or saved without it: docs/runbook.md section 17.";
+
 function keyChecks(env: Env, root: string): Check[] {
-  const checks = KEYS.map((key): Check => {
+  const r2 = usesR2(env);
+  // With the store in R2 the Vercel credentials store nothing, and the bucket's are what is needed.
+  const keys = KEYS.filter(
+    (key) => !r2 || (key.name !== "BLOB_READ_WRITE_TOKEN" && key.name !== "VERCEL_TOKEN"),
+  );
+  const checks = keys.map((key): Check => {
     const set = env[key.name] !== undefined;
     if (set) return ok(`key.${key.name}`, "set");
     return key.optional
       ? ok(`key.${key.name}`, "not set (optional)")
       : warn(`key.${key.name}`, "not set", key.missing);
   });
+  for (const name of r2 ? missingR2Settings(env) : []) {
+    checks.push(
+      fail(`key.${name}`, "missing or malformed, and the content store is in R2", R2_HINT),
+    );
+  }
   try {
     const routing = loadModelRouting(root);
     checks.push(ok("models.routing", `${Object.keys(routing.steps).length} steps routed`));

@@ -49,7 +49,11 @@ describe("the line of chart lookups", () => {
 
   it("answers with the trending list, kept briefly, when no turn comes in time, and never asks for it later", async () => {
     vi.useFakeTimers();
-    const { asked, deps, release, state } = heldIndex({ 1489: from(300, 5), 1402: from(400, 5) });
+    const { asked, deps, release, state } = heldIndex({
+      1489: from(300, 5),
+      1402: from(400, 5),
+      1318: from(700, 8),
+    });
     state.hold = true;
     const news = shelf("news", deps);
     const design = shelf("design", deps);
@@ -60,6 +64,9 @@ describe("the line of chart lookups", () => {
     release();
     expect((await news).body).toMatchObject({ shows: from(300, 5).map((id) => ({ id })) });
     expect(asked).toEqual(from(300, 5).map(String));
+    // The places that ran out hold no slot: a new chart longer than the line is still answered whole.
+    const technology = await shelf("technology", deps);
+    expect(technology.body).toMatchObject({ shows: from(700, 8).map((id) => ({ id })) });
   });
 
   // CodeRabbit, 26 Dec: a show a search had brought in was still counted as unanswered.

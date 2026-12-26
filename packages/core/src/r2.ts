@@ -19,7 +19,7 @@ export interface R2Settings {
 export interface R2Env {
   /** "r2" keeps the content store in R2. Anything else leaves it in Vercel Blob. */
   SINGULARITY_BLOB_STORE?: string | undefined;
-  /** "1" stops the site from writing to the store, for the last copy of a move. */
+  /** "1" keeps the site and the jobs from writing to the store, for the last copy of a move. */
   SINGULARITY_STORE_PAUSED?: string | undefined;
   R2_ENDPOINT?: string | undefined;
   R2_ACCESS_KEY_ID?: string | undefined;

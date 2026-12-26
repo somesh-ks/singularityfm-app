@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(() => vi.restoreAllMocks());
+
 import {
   createR2Client,
   missingR2Settings,
@@ -118,6 +121,9 @@ describe("a dropped connection", () => {
 
   /** The first request's answer is lost; `landed` says whether the request itself arrived. */
   const dropping = (bucket: ReturnType<typeof fakeBucket>, landed: boolean) => {
+    vi.spyOn(crypto, "randomUUID")
+      .mockReturnValueOnce("0-0-0-0-1")
+      .mockReturnValueOnce("0-0-0-0-2");
     let dropped = false;
     return createR2Client(FAKE_R2, {
       pause: async () => {},

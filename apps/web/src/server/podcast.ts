@@ -9,6 +9,7 @@ import {
   StoryCount,
   VOICE_ID_PATTERN,
 } from "@singularityfm/core";
+import { storePaused } from "@singularityfm/core/r2";
 import type { PodcastCreateResponse, PodcastRequest } from "../types/contracts";
 import { cancelTokenFor } from "./cancelToken";
 import { missingSettings, readServerConfig, secretsOf } from "./config";
@@ -262,6 +263,11 @@ export async function handlePodcast(
   const log = deps.log ?? (() => {});
   if (!config) {
     log(`podcast unavailable: ${missingSettings(deps.env).join(", ")} not set`);
+    return unavailable;
+  }
+  // The run would stop at the paused store, and a delete would hide an episode it cannot remove.
+  if (storePaused(deps.env)) {
+    log("podcast unavailable: the content store is paused for a move (runbook 17)");
     return unavailable;
   }
 

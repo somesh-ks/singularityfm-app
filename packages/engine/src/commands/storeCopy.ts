@@ -30,6 +30,9 @@ async function blobEnd(client: ConditionalBlobClient, named: string | null): Pro
   return { client, base };
 }
 
+/** Objects in one page of a listing. */
+const LIST_PAGE = 1_000;
+
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 function describe(result: CopyResult, to: string, apply: boolean): string[] {
@@ -41,11 +44,13 @@ function describe(result: CopyResult, to: string, apply: boolean): string[] {
       "Share links are not moved yet: run it with --links once the site uses the new store.",
     ];
   }
+  // Vercel counts a listing as a write: one to find the address, then the store before and after.
+  const lists = 1 + 2 * Math.ceil(listed / LIST_PAGE);
   return [
     `Would copy ${copied.length} of ${listed} objects (${megabytes(bytes)}) to ${to}; ${unchanged} are there already. Nothing was written.`,
     to === "r2"
       ? `On Vercel's free plan this can use up to ${copied.length} of the month's 10,000 simple operations. Add --apply to copy.`
-      : `On Vercel's free plan this can use up to ${copied.length + 1} of the month's 2,000 writes (the manifest is always one), less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
+      : `On Vercel's free plan each copy can use up to ${copied.length + 1 + lists} of the month's 2,000 writes (the manifest and ${lists} listings count too), less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
   ];
 }
 

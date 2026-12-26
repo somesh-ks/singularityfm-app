@@ -19,6 +19,7 @@ export const Env = z.object({
   BLOB_STORE_ID: optionalString,
   /** "r2" keeps the content store in Cloudflare R2 (D406); the R2 settings alone never do. */
   SINGULARITY_BLOB_STORE: optionalString,
+  SINGULARITY_STORE_PAUSED: optionalString,
   R2_ENDPOINT: optionalString,
   R2_ACCESS_KEY_ID: optionalString,
   R2_SECRET_ACCESS_KEY: optionalString,

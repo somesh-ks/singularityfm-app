@@ -170,6 +170,7 @@ jobs:
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -317,6 +318,7 @@ jobs:
           # The digest is saved to the content store (D300).
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -366,6 +368,7 @@ jobs:
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

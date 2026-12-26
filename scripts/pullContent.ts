@@ -29,9 +29,15 @@ if (fixtures || !hasStore) {
   );
   process.exit(0);
 }
+// A build only reads, and the deploy that pauses the store for a move (runbook 17) is one.
 const pulled = spawnSync(
   "pnpm",
   ["run", "--silent", "singularity", "--", "content", "pull", "--root", root],
-  { cwd: root, env: process.env, stdio: "inherit", shell: process.platform === "win32" },
+  {
+    cwd: root,
+    env: { ...env, SINGULARITY_STORE_PAUSED: "0" },
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  },
 );
 process.exit(pulled.status ?? 1);

@@ -155,6 +155,19 @@ describe("copyStore", () => {
     expect(to.bucket.text("state/usage.json")).toBe("[2]");
   });
 
+  // Skipped by its size, a listed file that is no text gets no hash, and the new manifest drops it.
+  it("lists a file that is not text after a copy that stopped before the manifest", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    from.bucket.seed("content/Pools/a.txt", "pool");
+    to.bucket.seed("content/Pools/a.txt", "p00l");
+    const manifest = { version: 1, updated_at: "x", files: { "Pools/a.txt": hash("pool") } };
+    from.bucket.seed(CONTENT_MANIFEST_KEY, JSON.stringify(manifest));
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    expect(to.bucket.text("content/Pools/a.txt")).toBe("pool");
+    expect(JSON.parse(to.bucket.text(CONTENT_MANIFEST_KEY) ?? "{}").files).toEqual(manifest.files);
+  });
+
   // A save cut short after its delete. Copied, both stores would name a file neither has, and every
   // job that reads the new one would stop.
   it("refuses a store whose manifest names a file it lacks, before it writes", async () => {
@@ -201,6 +214,12 @@ describe("the store switch", () => {
     const log = { error: (line: string) => errors.push(line), info: () => {}, warn: () => {} };
     return { errors, ctx: { env, log, root: ".", json: false } as unknown as CommandContext };
   };
+
+  // A scheduled job that began after the last copy would save into the store being left.
+  it("gives a job no store while it is paused", () => {
+    const env = { BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_x_y", SINGULARITY_STORE_PAUSED: "1" };
+    expect(() => contentStoreFrom(env)).toThrow("paused for a move");
+  });
 
   // Falling back to Blob would leave the site reading one store while the jobs write the other.
   it("throws rather than fall back to Blob when an R2 setting is missing", () => {

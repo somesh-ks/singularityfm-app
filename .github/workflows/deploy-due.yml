@@ -51,7 +51,8 @@ jobs:
           STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
         run: |
           set -uo pipefail
-          if [ "$(tr -d "[:space:]" <<<"$STORE")" = r2 ]; then
+          read -r store <<<"$STORE" # Trims the ends, as usesR2 does.
+          if [ "$store" = r2 ]; then
             base=$(jq -er .files site.json) || exit 1
           else
             # @vercel/blob reads the store id from the token's fourth field; the public host is that id.

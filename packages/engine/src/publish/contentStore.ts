@@ -5,6 +5,7 @@ import {
   type R2Client,
   type R2Settings,
   readR2Settings,
+  storePaused,
   usesR2,
 } from "@singularityfm/core/r2";
 import site from "../../../../site.json" with { type: "json" };
@@ -18,6 +19,7 @@ export type StoreEnv = Partial<
     | "VERCEL_OIDC_TOKEN"
     | "BLOB_STORE_ID"
     | "SINGULARITY_BLOB_STORE"
+    | "SINGULARITY_STORE_PAUSED"
     | "R2_ENDPOINT"
     | "R2_ACCESS_KEY_ID"
     | "R2_SECRET_ACCESS_KEY"
@@ -96,8 +98,14 @@ export function vercelStoreFrom(env: StoreEnv): ConditionalBlobClient | null {
 
 /**
  * The content store this environment names, or null when it names none. With the switch on R2 and a
- * setting missing it throws: falling back to Blob would split the content between two stores.
+ * setting missing it throws: falling back to Blob would split the content between two stores. Paused
+ * for a move it throws too, so a job that starts after the last copy stops before it spends anything.
  */
 export function contentStoreFrom(env: StoreEnv): ConditionalBlobClient | null {
+  if (storePaused(env)) {
+    throw new Error(
+      "the content store is paused for a move (SINGULARITY_STORE_PAUSED): docs/runbook.md section 17",
+    );
+  }
   return usesR2(env) ? r2StoreFrom(env) : vercelStoreFrom(env);
 }

@@ -95,7 +95,8 @@ jobs:
           # With the store in R2 (D406) or the long-lived Blob token the engine needs nothing from Vercel: the pull below (which
           # also needs a working VERCEL_TOKEN, and failed with "User not found" while that secret was
           # dead, leaving every briefing without stored audio) is skipped, saving its 10 to 20 seconds.
-          if [ "$HAS_BLOB" = "true" ] || [ "$(tr -d "[:space:]" <<<"$STORE")" = r2 ]; then exit 0; fi
+          read -r store <<<"$STORE" # Trims the ends, as usesR2 does.
+          if [ "$HAS_BLOB" = "true" ] || [ "$store" = r2 ]; then exit 0; fi
           # Vercel Blob hides its long-lived token and issues short-lived OIDC credentials instead.
           # Pull them with the Vercel token; the engine reads VERCEL_OIDC_TOKEN and BLOB_STORE_ID.
           # The CLI edits .gitignore and writes .vercel and .env.local, which the publish write guard
@@ -128,6 +129,7 @@ jobs:
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -146,6 +148,7 @@ jobs:
           # which the CLI issues for the development environment that the Blob store may not allow.
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -174,6 +177,7 @@ jobs:
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

@@ -18,7 +18,7 @@ Updated 2026-12-26. Rewrite, never append.
 
 ## Tests
 
-Unit (CI): 397 files, 5,701 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
+Unit (CI): 398 files, 5,704 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
 
 ## Not working or unverified
 

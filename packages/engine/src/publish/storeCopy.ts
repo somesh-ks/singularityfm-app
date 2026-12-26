@@ -131,9 +131,10 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     const copy = held.get(item.pathname);
     // Audio is named by a hash of its bytes, so the same name and size is the same file. Going back
     // to Blob, this is what keeps the copy from spending a write on every recording Blob still has.
-    if (copy && !TEXT.test(item.pathname) && copy.size === item.size) return true;
-    if (!copy || copy.uploadedAt.getTime() < item.uploadedAt.getTime() + SETTLED_MS) return false;
+    // A listed file always answers to its hash instead.
     const path = pathOf(item.pathname);
+    if (copy && path === null && !TEXT.test(item.pathname) && copy.size === item.size) return true;
+    if (!copy || copy.uploadedAt.getTime() < item.uploadedAt.getTime() + SETTLED_MS) return false;
     return path === null || recorded(copy, path) !== undefined;
   };
 
@@ -237,6 +238,10 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     if (finished % 100 === 0) log(`${finished} of ${todo.length} copied`);
   });
 
+  const unhashed = Object.keys(manifest.files).filter((path) => !(path in files));
+  if (unhashed.length > 0) {
+    throw new Error(`no hash for ${unhashed.slice(0, 5).join(", ")}: run the copy again`);
+  }
   // Last, so a copy that stopped half way never reads as a whole store.
   await to.client.put(
     CONTENT_MANIFEST_KEY,

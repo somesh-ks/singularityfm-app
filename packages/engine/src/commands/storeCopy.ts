@@ -111,7 +111,7 @@ export function makeStoreCopyCommand(deps: StoreCopyDeps = {}): CommandRun {
       const blob = await blobEnd(vercel, named);
       const r2: StoreEnd = { client: deps.r2 ?? r2StoreFrom(ctx.env), base: site.files };
       const [source, target] = to === "r2" ? [blob, r2] : [r2, blob];
-      const read = deps.fetch ?? (to === "blob" ? r2Reader(ctx.env) : undefined);
+      const read = deps.fetch ?? (to === "blob" && !deps.r2 ? r2Reader(ctx.env) : undefined);
       const result = await copyStore({
         from: source,
         to: target,

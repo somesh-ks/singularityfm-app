@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { usesR2 } from "@singularityfm/core/r2";
+import { vercelBlobBase } from "@singularityfm/core/vercel-blob";
 import site from "../../../../site.json" with { type: "json" };
 import { type CommandContext, type CommandRun, redact, secretsFromEnv } from "../context.js";
 import { emit } from "../curate/output.js";
@@ -19,7 +20,7 @@ export interface StoreCopyDeps {
   fetch?: (url: string) => Promise<Response>;
 }
 
-/** Vercel Blob's public address is in every object's URL; no setting names it. */
+/** The address as the store itself gives it: the copy rewrites files by it, so it is not worked out. */
 async function blobEnd(client: ConditionalBlobClient): Promise<StoreEnd> {
   const any =
     (await client.list({ prefix: CONTENT_MANIFEST_KEY })).blobs[0] ?? (await listStore(client))[0];
@@ -30,11 +31,11 @@ async function blobEnd(client: ConditionalBlobClient): Promise<StoreEnd> {
 const megabytes = (bytes: number): string => `${(bytes / 1_000_000).toFixed(1)} MB`;
 
 function describe(result: CopyResult, to: string, apply: boolean): string[] {
-  const { copied, bytes, rewritten, unchanged, already, listed } = result;
+  const { copied, bytes, rewritten, unchanged, already, removed, listed } = result;
   if (apply) {
     return [
       `Copied ${copied.length - already} of ${listed} objects to ${to}; ${unchanged + already} were there already.`,
-      `${rewritten} files named the old address and name the new one in the copy.`,
+      `${rewritten} files named the old address and name the new one in the copy; ${removed} deleted since the last copy were deleted there too.`,
       "Share links are not moved yet: run it with --links once the site uses the new store.",
     ];
   }
@@ -85,17 +86,20 @@ export function makeStoreCopyCommand(deps: StoreCopyDeps = {}): CommandRun {
       ...(databaseUrl ? databaseSecrets(databaseUrl) : []),
     ];
     try {
-      const vercel = deps.blob ?? vercelStoreFrom(ctx.env);
-      if (vercel === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set");
-      const blob = await blobEnd(vercel);
       if (links) {
+        // Worked out, never asked: this must still run on the day Vercel has blocked the store.
+        const old = vercelBlobBase(ctx.env.BLOB_READ_WRITE_TOKEN, ctx.env.BLOB_STORE_ID);
+        if (old === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set or malformed");
         const sql = deps.sql ?? (databaseUrl ? await connectConfigStore(databaseUrl) : null);
         if (!sql) throw new Error("DATABASE_URL is not set, so there are no share links to move");
-        const [old, next] = to === "r2" ? [blob.base, site.files] : [site.files, blob.base];
-        const moved = await moveShareLinks(sql, old, next);
+        const [from, next] = to === "r2" ? [old, site.files] : [site.files, old];
+        const moved = await moveShareLinks(sql, from, next);
         emit(ctx, [`${moved} share links now name ${next}.`], { to, links: moved });
         return 0;
       }
+      const vercel = deps.blob ?? vercelStoreFrom(ctx.env);
+      if (vercel === null) throw new Error("BLOB_READ_WRITE_TOKEN is not set");
+      const blob = await blobEnd(vercel);
       const r2: StoreEnd = { client: deps.r2 ?? r2StoreFrom(ctx.env), base: site.files };
       const [source, target] = to === "r2" ? [blob, r2] : [r2, blob];
       const result = await copyStore({
@@ -112,6 +116,7 @@ export function makeStoreCopyCommand(deps: StoreCopyDeps = {}): CommandRun {
         copied: result.copied.length,
         rewritten: result.rewritten,
         unchanged: result.unchanged + result.already,
+        removed: result.removed,
         bytes: result.bytes,
       });
       return 0;

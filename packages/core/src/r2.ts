@@ -225,7 +225,11 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
   const pause = deps.pause ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const urlOf = (key: string): string => `${settings.publicBase}/${encodePath(key)}`;
 
-  /** `unsure` when an earlier try got no clear answer, so it may have landed. */
+  /**
+   * `unsure` when an earlier try got no clear answer, so it may have landed. A delete is then never
+   * made again: it has no condition, and by the second try the key may hold someone else's object
+   * (another request's narration marker, and both would narrate and pay).
+   */
   const send = async (
     method: "GET" | "HEAD" | "PUT" | "DELETE",
     target: { key?: string; query?: Record<string, string> },
@@ -258,11 +262,12 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
           ...(options.body ? { body: options.body as Uint8Array<ArrayBuffer> } : {}),
           ...(options.signal ? { signal: options.signal } : {}),
         });
-        if (!passing(response.status) || attempt >= TRIES) return { response, unsure };
+        const again = method === "DELETE" ? response.status === 429 : passing(response.status);
+        if (!again || attempt >= TRIES) return { response, unsure };
         unsure ||= response.status !== 429;
         await response.body?.cancel().catch(() => undefined);
       } catch (error) {
-        if (attempt >= TRIES || options.signal?.aborted) throw error;
+        if (method === "DELETE" || attempt >= TRIES || options.signal?.aborted) throw error;
         unsure = true;
       }
       await pause(PAUSE_MS * 2 ** (attempt - 1) * (0.5 + Math.random()));

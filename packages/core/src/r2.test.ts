@@ -139,6 +139,24 @@ describe("a dropped connection", () => {
   });
 });
 
+describe("a delete with no clear answer", () => {
+  // Made again, it could remove the marker another request has put there since, and both would pay.
+  it("is not made twice", async () => {
+    const bucket = fakeBucket();
+    bucket.seed("marker", "mine");
+    const r2 = createR2Client(FAKE_R2, {
+      pause: async () => {},
+      fetch: async (url, init) => {
+        await bucket.fetch(url, init);
+        bucket.seed("marker", "theirs");
+        throw new TypeError("fetch failed");
+      },
+    });
+    await expect(r2.del("marker")).rejects.toThrow("fetch failed");
+    expect(bucket.text("marker")).toBe("theirs");
+  });
+});
+
 describe("the R2 settings", () => {
   it("names what is missing or malformed, never a value", () => {
     const env = {

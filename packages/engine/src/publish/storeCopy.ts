@@ -36,6 +36,7 @@ export interface CopyInput {
   apply: boolean;
   fetch?: (url: string) => Promise<Response>;
   now?: () => number;
+  pause?: (ms: number) => Promise<void>;
   log?: (line: string) => void;
 }
 
@@ -49,6 +50,8 @@ export interface CopyResult {
   unchanged: number;
   /** Read, and found to be in the other store already: nothing was written. */
   already: number;
+  /** Content files an earlier copy put there and the source no longer has: deleted. */
+  removed: number;
 }
 
 /** Copies made only to be read once (the site's readThroughCopy), swept with nothing lost. */
@@ -60,6 +63,7 @@ const SKIPPED = "reads/";
 const SETTLED_MS = 120_000;
 const AT_ONCE = 8;
 const TRIES = 3;
+const PAUSE_MS = 1_000;
 const TEXT = /\.(?:json|md)$/;
 
 export async function listStore(client: ConditionalBlobClient): Promise<BlobListItem[]> {
@@ -90,6 +94,7 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   const { from, to, apply } = input;
   const doFetch = input.fetch ?? ((url: string) => fetch(url, { cache: "no-store" }));
   const now = input.now ?? Date.now;
+  const pause = input.pause ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const log = input.log ?? (() => {});
 
   const source = (await listStore(from.client)).filter(
@@ -107,6 +112,13 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     const path = key.startsWith(CONTENT_PREFIX) ? key.slice(CONTENT_PREFIX.length) : null;
     return path !== null && path in manifest.files ? path : null;
   };
+  /** The hash the other store's manifest gives a copy, if that manifest is not older than it. */
+  const recorded = (copy: BlobListItem, path: string | null): string | undefined =>
+    path !== null &&
+    heldManifest !== undefined &&
+    heldManifest.uploadedAt.getTime() >= copy.uploadedAt.getTime()
+      ? earlierFiles[path]
+      : undefined;
   /** Already copied since it last changed, and, for a listed file, with its new hash on record. */
   const done = (item: BlobListItem): boolean => {
     const copy = held.get(item.pathname);
@@ -115,13 +127,7 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     if (copy && !TEXT.test(item.pathname) && copy.size === item.size) return true;
     if (!copy || copy.uploadedAt.getTime() < item.uploadedAt.getTime() + SETTLED_MS) return false;
     const path = pathOf(item.pathname);
-    if (path === null) return true;
-    // A copy made after the last manifest was written has a hash that manifest does not know.
-    return (
-      path in earlierFiles &&
-      heldManifest !== undefined &&
-      heldManifest.uploadedAt.getTime() >= copy.uploadedAt.getTime()
-    );
+    return path === null || recorded(copy, path) !== undefined;
   };
 
   const objects = source.filter((item) => item.pathname !== CONTENT_MANIFEST_KEY);
@@ -134,6 +140,7 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     rewritten: 0,
     unchanged: objects.length - todo.length,
     already: 0,
+    removed: 0,
   };
   if (!apply) return result;
 
@@ -143,17 +150,17 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     if (hash !== undefined) files[path] = hash;
   }
 
-  const read = async (item: BlobListItem): Promise<Response> => {
+  const read = async (item: BlobListItem): Promise<{ body: Uint8Array; headers: Headers }> => {
     for (let attempt = 1; ; attempt += 1) {
-      const response = await doFetch(item.url).catch((error: unknown) => {
-        if (attempt >= TRIES) throw error;
-        return null;
-      });
-      if (response?.ok) return response;
-      if (response && attempt >= TRIES) {
+      try {
+        const response = await doFetch(item.url);
+        const body = new Uint8Array(await response.arrayBuffer());
+        if (response.ok) return { body, headers: response.headers };
         throw new Error(`${item.pathname}: the store answered ${response.status}`);
+      } catch (error) {
+        if (attempt >= TRIES) throw error;
+        await pause(PAUSE_MS * attempt);
       }
-      await response?.body?.cancel();
     }
   };
 
@@ -172,12 +179,12 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
         };
       }
     }
-    const response = await read(item);
+    const { body, headers } = await read(item);
     return {
-      body: new Uint8Array(await response.arrayBuffer()) as Uint8Array,
-      type: response.headers.get("content-type") ?? contentType(item.pathname),
+      body,
+      type: headers.get("content-type") ?? contentType(item.pathname),
       seconds:
-        maxAge(response.headers.get("cache-control")) ??
+        maxAge(headers.get("cache-control")) ??
         (text ? CONTENT_CACHE_SECONDS : DEFAULT_CACHE_MAX_AGE_SECONDS),
     };
   };
@@ -186,10 +193,9 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   const same = async (key: string, body: Uint8Array): Promise<boolean> => {
     const copy = held.get(key);
     if (!copy || copy.size !== body.byteLength) return false;
-    const path = pathOf(key);
-    if (path !== null && earlierFiles[path] !== undefined)
-      return earlierFiles[path] === sha256(body);
-    const stored = await to.client.fetchTagged(copy.url);
+    const hash = recorded(copy, pathOf(key));
+    if (hash !== undefined) return hash === sha256(body);
+    const stored = await readCurrent(to.client, key);
     return stored !== null && stored.text === new TextDecoder().decode(body);
   };
 
@@ -234,6 +240,14 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     new TextEncoder().encode(JSON.stringify({ ...manifest, files })),
     { contentType: "application/json", cacheControlMaxAge: CONTENT_CACHE_SECONDS },
   );
+
+  // An episode deleted since the last copy would otherwise stay readable at its address.
+  const present = new Set(source.map((item) => item.pathname));
+  const gone = [...held.keys()].filter(
+    (key) => key.startsWith(CONTENT_PREFIX) && !present.has(key),
+  );
+  if (gone.length > 0) await to.client.del(gone);
+  result.removed = gone.length;
 
   const copied = new Set((await listStore(to.client)).map((item) => item.pathname));
   const missing = objects.filter((item) => !copied.has(item.pathname));

@@ -247,7 +247,7 @@ const KEYS: readonly KeySpec[] = [
   {
     name: "VERCEL_TOKEN",
     missing:
-      "The audio workflow cannot pull Blob credentials. Create an account token in the Vercel dashboard (Settings, Tokens).",
+      "Pages stay old after a save (no edge purge), health cannot count deploys, and with the store on Vercel Blob the audio workflow has no credentials. Create an account token in the Vercel dashboard (Settings, Tokens).",
   },
 ];
 
@@ -255,10 +255,8 @@ const R2_HINT = "Nothing can be read or saved without it: docs/runbook.md sectio
 
 function keyChecks(env: Env, root: string): Check[] {
   const r2 = usesR2(env);
-  // With the store in R2 the Vercel credentials store nothing, and the bucket's are what is needed.
-  const keys = KEYS.filter(
-    (key) => !r2 || (key.name !== "BLOB_READ_WRITE_TOKEN" && key.name !== "VERCEL_TOKEN"),
-  );
+  // With the store in R2 the Blob token stores nothing, and the bucket's settings are what is needed.
+  const keys = KEYS.filter((key) => !r2 || key.name !== "BLOB_READ_WRITE_TOKEN");
   const checks = keys.map((key): Check => {
     const set = env[key.name] !== undefined;
     if (set) return ok(`key.${key.name}`, "set");

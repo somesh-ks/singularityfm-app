@@ -82,11 +82,13 @@ describe("the site's store settings", () => {
     R2_SECRET_ACCESS_KEY: "secret-value",
   };
 
+  // The keys are saved days before the move: read early, the site would open an empty bucket.
   it("stays on Vercel Blob until the switch says r2, whatever keys are set", () => {
     expect(readBlobCredentials({ ...blob, ...r2 })).toEqual({ token: blob.BLOB_READ_WRITE_TOKEN });
     expect(readPublicBlobBase({ ...blob, ...r2 })).toContain("vercel-storage.com");
   });
 
+  // Half on Blob, a listener's episode would be saved where the jobs no longer look.
   it("uses R2 alone once switched, and is unavailable rather than half on Blob", () => {
     const on = { SINGULARITY_BLOB_STORE: "r2" };
     const credentials = readBlobCredentials({ ...blob, ...r2, ...on });

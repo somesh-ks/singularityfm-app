@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import site from "../../../../site.json" with { type: "json" };
 import { makeStoreCopyCommand } from "../commands/storeCopy.js";
 import type { CommandContext } from "../context.js";
+import type { SqlClient } from "../store/configPaths.js";
 import { contentStoreFrom, createR2BlobClient } from "./contentStore.js";
 import { CONTENT_MANIFEST_KEY, sha256 } from "./contentSync.js";
 import { copyStore } from "./storeCopy.js";
@@ -36,6 +37,7 @@ function fill(bucket: FakeBucket, base: string): void {
 }
 
 describe("copyStore", () => {
+  // The count is meant to be run first, on the live store, by someone still deciding.
   it("counts without writing until it is told to apply", async () => {
     const from = store(OLD);
     const to = store(NEW);
@@ -96,6 +98,50 @@ describe("copyStore", () => {
     expect(from.bucket.text("content/Digests/2026-12-25.md")).toBe(digest(OLD));
   });
 
+  // A copy stopped before its manifest leaves files that manifest does not describe. Trusted, the
+  // next manifest names a hash the file does not have, and every job that reads the store stops.
+  it("checks the file itself after a copy that stopped half way", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    const copy = () => copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    await copy();
+    to.bucket.clock.now += HOUR;
+    to.bucket.seed("content/Digests/2026-12-25.md", digest(NEW).replace("Text", "Tex2"));
+    from.bucket.seed("content/Digests/2026-12-25.md", digest(OLD), to.bucket.clock.now);
+    to.bucket.clock.now += HOUR;
+    await copy();
+    expect(to.bucket.text("content/Digests/2026-12-25.md")).toBe(digest(NEW));
+  });
+
+  // An episode deleted between the two copies would stay public at its address in the new store.
+  it("deletes a content file the source no longer has, and leaves other files alone", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    to.bucket.seed("content/Podcasts/deleted.md", "gone");
+    to.bucket.seed("audio/other.mp3", "kept");
+    const result = await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    expect(result.removed).toBe(1);
+    expect(to.bucket.text("content/Podcasts/deleted.md")).toBeNull();
+    expect(to.bucket.text("audio/other.mp3")).toBe("kept");
+  });
+
+  // Hundreds of recordings in one go: a single reset would send the owner back to the start.
+  it("reads a file again when its connection drops half way", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    let drops = 1;
+    const fetch = async (url: string) => {
+      if (!url.endsWith(".mp3") || drops-- <= 0) return from.read(url);
+      return new Response(new ReadableStream({ start: (body) => body.error(new Error("reset")) }));
+    };
+    const pause = async () => {};
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch, pause });
+    expect(to.bucket.objects.get("audio/2026-12-25.abc.mp3")?.body).toHaveLength(3);
+  });
+
   // A charge made seconds before the last copy, read through the CDN, would come over as it was.
   it("reads a file written moments ago from the store, not its public address", async () => {
     const from = store(OLD);
@@ -146,5 +192,27 @@ describe("the store switch", () => {
     expect(await command(["--to", "r2", "--apply"], live.ctx)).toBe(1);
     expect(live.errors[0]).toContain("is the store in use");
     expect(to.bucket.objects.size).toBe(0);
+  });
+
+  // Vercel blocks the store when its month is used up, which is when the links most need to move.
+  it("moves the share links without asking Vercel Blob", async () => {
+    const from = store(OLD);
+    from.end.client.list = async () => {
+      throw new Error("blocked");
+    };
+    const asked: unknown[][] = [];
+    const sql: SqlClient = {
+      query: async (_text, values = []) => {
+        asked.push(values);
+        return [];
+      },
+    };
+    const live = context({
+      SINGULARITY_BLOB_STORE: "r2",
+      BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_AbCdEfGh_x",
+    });
+    const command = makeStoreCopyCommand({ blob: from.end.client, sql });
+    expect(await command(["--to", "r2", "--links"], live.ctx)).toBe(0);
+    expect(asked).toContainEqual(["https://abcdefgh.public.blob.vercel-storage.com", site.files]);
   });
 });

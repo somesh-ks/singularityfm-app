@@ -17,7 +17,8 @@ on:
         options: [count, copy, links]
         default: count
 
-# The run's own group: a digest is never written while the store is copied.
+# The run's own group, so no run writes a digest meanwhile. The audio, podcast and ingest jobs have
+# groups of their own: start this with none of them going. If one writes, the copy stops and says so.
 concurrency:
   group: singularity
   cancel-in-progress: false

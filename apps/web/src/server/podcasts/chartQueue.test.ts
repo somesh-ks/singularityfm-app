@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CHART_WAIT_MS, type PodcastDeps, trendingShows } from "./routes";
+import { CHART_WAIT_MS, type PodcastDeps, searchShows, trendingShows } from "./routes";
 import { createSigner } from "./signing";
 
 const feed = (id: number) => ({ id, title: `Show ${id}`, url: `https://c.example/${id}` });
@@ -60,5 +60,30 @@ describe("the line of chart lookups", () => {
     release();
     expect((await news).body).toMatchObject({ shows: from(300, 5).map((id) => ({ id })) });
     expect(asked).toEqual(from(300, 5).map(String));
+  });
+
+  // CodeRabbit, 26 Dec: a show a search had brought in was still counted as unanswered.
+  it("keeps a shelf whole when a search brought its shows in while they stood in line", async () => {
+    vi.useFakeTimers();
+    const { deps, release, state } = heldIndex({ 1489: from(500, 5), 1402: from(600, 5) });
+    state.hold = true;
+    const news = shelf("news", deps);
+    const design = shelf("design", deps);
+    // Every slot is taken by now, so the hold is lifted for the search alone.
+    await vi.advanceTimersByTimeAsync(0);
+    state.hold = false;
+    const apple = async () =>
+      from(600, 5).map((id) => ({
+        collectionId: id,
+        collectionName: `Show ${id}`,
+        feedUrl: `https://c.example/${id}`,
+      }));
+    await searchShows("show", { ...deps, apple });
+    await vi.advanceTimersByTimeAsync(CHART_WAIT_MS);
+    const answer = await design;
+    expect(answer.body).toMatchObject({ shows: from(600, 5).map((id) => ({ id })) });
+    expect(answer.headers?.["Vercel-CDN-Cache-Control"]).not.toMatch(/max-age=300\b/);
+    release();
+    await news;
   });
 });

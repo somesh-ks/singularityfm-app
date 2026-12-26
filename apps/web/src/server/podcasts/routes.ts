@@ -208,14 +208,19 @@ const lookups = new Map<number, { row: ShowRow; at: number }>();
 /** Lookups on their way, so charts that share a show ask for it once. */
 const asking = new Map<number, Promise<ShowRow | null | undefined>>();
 
+/** The show kept from an earlier lookup, while it is fresh. */
+function keptShow(appleId: number, deps: PodcastDeps): ShowRow | undefined {
+  const kept = lookups.get(appleId);
+  return kept && (deps.now ?? Date.now)() - kept.at < LOOKUP_KEPT_MS ? kept.row : undefined;
+}
+
 /** The show when it is kept or already asked for, so nothing new goes out; undefined when it is neither. */
 function showUnderWay(
   appleId: number,
   deps: PodcastDeps,
 ): Promise<ShowRow | null | undefined> | undefined {
-  const now = (deps.now ?? Date.now)();
-  const kept = lookups.get(appleId);
-  return kept && now - kept.at < LOOKUP_KEPT_MS ? Promise.resolve(kept.row) : asking.get(appleId);
+  const kept = keptShow(appleId, deps);
+  return kept ? Promise.resolve(kept) : asking.get(appleId);
 }
 
 /** A show of the index by its Apple id: null when the index does not have it, undefined when it did not answer. */
@@ -396,12 +401,15 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
 /** Chart lookups waiting or under way, so charts that share a show take one slot for it. */
 const queued = new Map<number, Promise<ShowRow | null | undefined>>();
 
-/** `indexShowByApple` for a chart: only a new call to the index waits for a slot; no turn is no answer. */
+/**
+ * `indexShowByApple` for a chart: only a new call to the index waits for a slot. No turn is no answer,
+ * unless a search has brought the show in meanwhile.
+ */
 function chartShow(appleId: number, deps: PodcastDeps): Promise<ShowRow | null | undefined> {
   const under = showUnderWay(appleId, deps) ?? queued.get(appleId);
   if (under) return under;
   const work = inTurn(() => indexShowByApple(appleId, deps))
-    .catch(() => undefined)
+    .catch(() => keptShow(appleId, deps))
     .finally(() => queued.delete(appleId));
   queued.set(appleId, work);
   return work;

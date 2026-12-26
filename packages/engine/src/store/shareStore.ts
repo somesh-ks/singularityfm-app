@@ -113,6 +113,15 @@ export async function activeShareLink(
   return rows[0] ? toLink(rows[0]) : null;
 }
 
+const MOVE_SQL = `update share_links set segments = replace(segments::text, $1, $2)::jsonb
+where revoked_at is null and position($1 in segments::text) > 0
+returning id`;
+
+/** Points the links that still work at the audio's new address (D406). Says how many it changed. */
+export async function moveShareLinks(sql: SqlClient, from: string, to: string): Promise<number> {
+  return (await withTable(sql, SHARE_SCHEMA_SQL, () => sql.query(MOVE_SQL, [from, to]))).length;
+}
+
 /** An expired link still holds the item's one active slot until it is closed. */
 const CLOSE_EXPIRED_SQL = `update share_links set revoked_at = expires_at
 where item_id = $1 and revoked_at is null and expires_at <= to_timestamp($2::float8 / 1000)`;

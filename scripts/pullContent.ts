@@ -18,17 +18,26 @@ try {
 }
 const env = process.env;
 const fixtures = env.SINGULARITY_FIXTURES === "1";
+// With the store switched to R2 (D406) the pull always runs, so a missing key stops the build.
 const hasStore =
-  Boolean(env.BLOB_READ_WRITE_TOKEN) || Boolean(env.VERCEL_OIDC_TOKEN && env.BLOB_STORE_ID);
+  env.SINGULARITY_BLOB_STORE?.trim() === "r2" ||
+  Boolean(env.BLOB_READ_WRITE_TOKEN) ||
+  Boolean(env.VERCEL_OIDC_TOKEN && env.BLOB_STORE_ID);
 if (fixtures || !hasStore) {
   process.stdout.write(
     `content: not pulled (${fixtures ? "fixture build" : "no Blob credentials"})\n`,
   );
   process.exit(0);
 }
+// A build only reads, and the deploy that pauses the store for a move (runbook 17) is one.
 const pulled = spawnSync(
   "pnpm",
   ["run", "--silent", "singularity", "--", "content", "pull", "--root", root],
-  { cwd: root, env: process.env, stdio: "inherit", shell: process.platform === "win32" },
+  {
+    cwd: root,
+    env: { ...env, SINGULARITY_STORE_PAUSED: "0" },
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  },
 );
 process.exit(pulled.status ?? 1);

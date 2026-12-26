@@ -46,4 +46,16 @@ describe("the site's address", () => {
     expect(targets.length).toBeGreaterThan(0);
     expect(targets.filter((host) => !hosts.includes(host))).toEqual([]);
   });
+
+  // D406: vercel.json's content policy covers every answer. A files host it lacks plays nothing and
+  // downloads nothing, and only on the live site.
+  it("lets pages read the host site.json names for the content store", () => {
+    const policy = vercel.headers
+      .flatMap((rule) => rule.headers)
+      .find((header) => header.key === "Content-Security-Policy")?.value;
+    for (const directive of ["media-src", "connect-src"]) {
+      const sources = policy?.split("; ").find((part) => part.startsWith(`${directive} `));
+      expect(sources?.split(" ")).toContain(site.files);
+    }
+  });
 });

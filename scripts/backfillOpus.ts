@@ -8,21 +8,17 @@ import { join, resolve } from "node:path";
 import { parseDigestFile, serializeDigestFile } from "@singularityfm/core";
 import { writeTextAtomic } from "../packages/engine/src/audio/atomicFile.js";
 import { transcodeToOpus } from "../packages/engine/src/audio/transcode.js";
-import { createVercelBlobClient, uploadOpusAudio } from "../packages/engine/src/publish/blob.js";
+import { uploadOpusAudio } from "../packages/engine/src/publish/blob.js";
+import { contentStoreFrom, NO_STORE } from "../packages/engine/src/publish/contentStore.js";
 import { listDigestTargets } from "../packages/engine/src/publish/publishAudio.js";
 
 const apply = process.argv.includes("--apply");
 const root = resolve(import.meta.dirname, "..");
 
 function blobClient() {
-  const {
-    BLOB_READ_WRITE_TOKEN: token,
-    VERCEL_OIDC_TOKEN: oidcToken,
-    BLOB_STORE_ID: storeId,
-  } = process.env;
-  if (token) return createVercelBlobClient(token);
-  if (oidcToken && storeId) return createVercelBlobClient({ oidcToken, storeId });
-  throw new Error("Set BLOB_READ_WRITE_TOKEN (or VERCEL_OIDC_TOKEN with BLOB_STORE_ID).");
+  const store = contentStoreFrom(process.env);
+  if (store === null) throw new Error(NO_STORE);
+  return store;
 }
 
 const client = apply ? blobClient() : null;

@@ -1,4 +1,5 @@
 import type { Env } from "@singularityfm/core";
+import { missingR2Settings, usesR2 } from "@singularityfm/core/r2";
 import { noul } from "@typesafe-ai/sdk";
 import { z } from "zod";
 import { redact } from "../context.js";
@@ -263,27 +264,51 @@ async function speechifyCheck(
   }
 }
 
+function rejectAfter(ms: number): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms).unref();
+  });
+}
+
 async function blobCheck(env: Env, deps: DoctorDeps, secrets: readonly string[]): Promise<Check> {
-  const token = env.BLOB_READ_WRITE_TOKEN;
-  if (token === undefined) return skipped("online.blob", "BLOB_READ_WRITE_TOKEN");
+  const r2 = usesR2(env);
+  if (!r2 && env.BLOB_READ_WRITE_TOKEN === undefined) {
+    return skipped("online.blob", "BLOB_READ_WRITE_TOKEN");
+  }
+  const missing = r2 ? missingR2Settings(env) : [];
+  if (missing.length > 0) {
+    return fail(
+      "online.blob",
+      `the content store is set to R2 but ${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} missing or malformed`,
+      "Follow docs/runbook.md section 17.",
+    );
+  }
   try {
-    const page = await deps.createBlob(token).list({ prefix: AUDIO_PREFIX });
+    const store = deps.createBlob(env);
+    if (store === null) return skipped("online.blob", "BLOB_READ_WRITE_TOKEN");
+    // Neither store's client takes a time limit, and one stalled call would hold up every check.
+    const page = await Promise.race([
+      store.list({ prefix: AUDIO_PREFIX }),
+      rejectAfter(deps.timeoutMs),
+    ]);
     return ok(
       "online.blob",
-      `token accepted, ${page.blobs.length}${page.hasMore ? "+" : ""} narrations stored`,
+      `${r2 ? "R2 key" : "token"} accepted, ${page.blobs.length}${page.hasMore ? "+" : ""} narrations stored`,
     );
   } catch (error) {
     const status = errorStatus(error);
-    if (status !== undefined)
-      return httpProblem("online.blob", "Vercel Blob", status, "BLOB_READ_WRITE_TOKEN");
+    const [name, key] = r2 ? ["R2", "R2_ACCESS_KEY_ID"] : ["Vercel Blob", "BLOB_READ_WRITE_TOKEN"];
+    if (status !== undefined) return httpProblem("online.blob", name, status, key);
     const message = redact(error instanceof Error ? error.message : String(error), secrets);
     return /unauthor|forbidden|invalid.*token|token/i.test(message)
       ? fail(
           "online.blob",
-          "Vercel Blob rejected the token",
-          "Copy a fresh BLOB_READ_WRITE_TOKEN from the Blob store and run `npm run secrets:push`.",
+          `${name} rejected the ${r2 ? "key" : "token"}`,
+          r2
+            ? "Follow docs/runbook.md section 17, step 4."
+            : "Copy a fresh BLOB_READ_WRITE_TOKEN from the Blob store and run `npm run secrets:push`.",
         )
-      : unreachable("online.blob", "Vercel Blob", new Error(message.split("\n")[0]));
+      : unreachable("online.blob", name, new Error(message.split("\n")[0]));
   }
 }
 

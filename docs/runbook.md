@@ -507,3 +507,22 @@ To move again:
 3. Outside git: Simple Analytics site setting, Google OAuth redirect URIs (admin sign-in), Vercel Blob CORS allowed origins if set, the GitHub repo website field, and any `SINGULARITY_*` Actions variable or Vercel env that names the host.
 4. Per-origin browser state does not follow a redirect: favorites, queue, position, the service worker, the installed app and push subscriptions start empty on the new host. Reinstall the app and turn notifications on again there.
 5. After the next production deploy, the `smoke` and `health` runs go green and close their issues.
+
+## 17. Move the content store to Cloudflare R2 (D406, once)
+
+Merging the code changes nothing: the store stays in Vercel Blob until step 7. If Blob is blocked before step 5, the copy has to wait until Vercel opens it again.
+
+1. Cloudflare → R2 → the bucket `singularityfm-podcast` → Settings → Custom Domains → connect `podcast-files.someshks.com`. This makes the files public, as they are on Blob.
+2. Cloudflare → someshks.com → Caching → Cache Rules. For the hostname `podcast-files.someshks.com`: eligible for cache; Edge TTL, use the cache-control header; Status code TTL, 400 to 499, no-store. Without the last one a turn that was asked for too early stays "not found" for 3 minutes.
+3. Same zone → Rules → Response header transform rule, same hostname: set `Access-Control-Allow-Origin` to `*` and `Access-Control-Expose-Headers` to `Content-Length, Content-Range, ETag`. Use this rule and not the bucket's CORS setting: that one answers only requests with an `Origin`, so a copy cached by a server's read would reach the player without it. Then Security → Bots: Bot Fight Mode must be off, or it may turn away GitHub's and Vercel's reads.
+4. R2 → Manage API tokens → create one with Object Read & Write for this bucket only. Put `R2_ENDPOINT` (the bucket's S3 API address, bucket name included), `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` in `.env`, leave `SINGULARITY_BLOB_STORE` empty, and run `pnpm run secrets:push`. Never paste them into chat.
+5. Actions → store-copy → Run workflow, step `count`. It changes nothing. Compare its number with the Blob operations left this month (Vercel → Usage). Then step `copy`, with no run, audio, podcast or ingest job going or queued: one that writes meanwhile stops the copy. A copied file counts as new, so the 120 day audio prune starts over.
+6. Check the new address: `curl -sI https://podcast-files.someshks.com/content/manifest.json` answers 200; `curl -sI https://podcast-files.someshks.com/audio/none.mp3` answers 404 twice, never with `cf-cache-status: HIT`; both carry `access-control-allow-origin: *`. Note how long an uncached page takes now (`pnpm exec tsx scripts/perfProbe.ts https://play.singularityfm.app`), to compare in step 8.
+7. Switch.
+    1. Pause: `SINGULARITY_STORE_PAUSED=1` in `.env`, `pnpm run secrets:push`, redeploy the reader in Vercel. What is stored keeps playing; Generate, Catch up, delete and new narration answer "unavailable", and a scheduled job stops at the store before it spends anything.
+    2. When the deploy is live, wait a minute for calls still running (20 seconds at most) and until no run, audio, podcast or ingest job from before the pause is left in Actions, running or queued.
+    3. Run step `copy` once more.
+    4. Set `SINGULARITY_BLOB_STORE=r2` and `SINGULARITY_STORE_PAUSED=0`, run `pnpm run secrets:push`, redeploy. Jobs save to R2 from the push on; the reader writes nothing until its deploy is live, so nothing splits. When it is live, run step `links`. Start again any job that the pause stopped.
+8. Check: an old briefing plays and seeks, one downloads, a new Catch up plays, an old share link opens, and `health` is green. Compare the page time with step 6.
+
+To go back: run store-copy with `to` = `blob`, step `count` first: past 2,000 writes in a month Vercel blocks the store, and its number is for one copy. Then step 7 the same way, with `to` = `blob` and `SINGULARITY_BLOB_STORE=blob` (not empty: `secrets:push` skips empty values). Keep the Blob store, its token and its files for a month after the move.

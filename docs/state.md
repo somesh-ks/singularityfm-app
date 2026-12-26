@@ -1,6 +1,6 @@
 # State
 
-Updated 2026-11-27. Rewrite, never append.
+Updated 2026-12-26. Rewrite, never append.
 
 ## Working
 
@@ -14,11 +14,11 @@ Updated 2026-11-27. Rewrite, never append.
 - Vercel deploys `main`. CI: checks, audit, browser shards by path (D393). Review by tier (D192, D292).
 - Styles (D306, D310, D314, D315, D319): Halloween and Expressive, a Hue slider, live covers. closed when: he OKs the stills ([ghost states](https://claude.ai/artifact/MVNhZmVMk4kYNu2tJbHRPp), [disabled](https://claude.ai/artifact/Kc7RaKbskg5UeGULwwKtU8)) and a style change on his phone recolours every page with no flash and survives a restart, and a press on the Library view toggle and a toast action beats hover.
 
-- Avatar, Settings (D335, D344), Mood (D327), taps (D353): merged. closed when: his phone's shows come home.
+- Avatar, Settings (D335, D344), Mood (D327), taps (D353). closed when: his phone's shows come home.
 
 ## Tests
 
-Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
+Unit (CI): 399 files, 5,708 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 min.
 
 ## Not working or unverified
 
@@ -41,7 +41,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - Config snapshot (D300): `snapshot.yml` writes `config_snapshots` each Sunday; untried. closed when: it ran once and `config restore` on a copy rebuilds the rows.
 - Edge purge waits from the run's last save (#590, D318). closed when: a Catch up's `content` log says `waiting N s` under 30 and its Library entry opens on the new page
 - Queue (D346, D357), dock swipes (D359). The red strip's fix (#659) assumes Chrome's 8 px slop. closed when: on his Android a swipe shows a red strip, the player's swipes are silent, and the bar's pull fades to its target, line at bottom, no ring after a tap.
-- Player ⋮ menu and Saved (D309, #580): checked in Chromium only. closed when: held press, the speed screen and Settings > Saved work on his Android Chrome.
+- Player ⋮ menu and Saved (D309, #580): Chromium only. closed when: held press, the speed screen and Settings > Saved work on his Android Chrome.
 - Voice list (D276). closed when: his iPhone plays a voice from its list.
 - Copy says podcast (D211). closed when: the next daily does.
 - More menu (D214); Catch up album, Share circle, cards (D219); long press, haptics (D264, D273); push ping (D284). closed when: signed off.
@@ -75,7 +75,7 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 - Owner config out of git (D296, merged). The 11-02 dry run's gate log said `config store:` and it published. closed when: the Vercel build log says `store on; from the store:`, audio publishing keeps the owner's voice, and the cron answers 200.
 - Config store (D149, D296): Vercel has `SINGULARITY_CONFIG_STORE` and `DATABASE_URL` (checked 11-01); the Actions variable is unreadable, so `health` faults `config_store_split` when the site and runs disagree. closed when: a phone's edit shows on a laptop and health passes the config-store line.
 - Live `SINGULARITY_GH_TOKEN` write access untested. closed when: Generate dispatches.
-- 46 older items are parked in history (`#parked`; [2026-10-31 trim](history/2026-10-31-state-trim.md), [11-23](history/2026-11-23-podcast-routes.md)). closed when: each closes.
+- 46 older: history (`#parked`; [2026-10-31 trim](history/2026-10-31-state-trim.md), [11-23](history/2026-11-23-podcast-routes.md)). closed when: each closes.
 
 ## Known risks
 
@@ -88,7 +88,8 @@ Unit (CI): 368 files, 5,579 tests, 2 min. Site e2e: 468, 14 min. Player: 82, 7 m
 ## Next
 
 1. Free the lane in the hold (D209): step 1 is built (#399); steps 2, 4 and 5 are not. Run.yml's "Settle batches" step settles a batch left open. closed when: a scheduled run's write stage logs "Writer first pass by batch" with `back` above 0, and a run that gave up on a batch logs "Settled a batch the run had left open".
-2. Owner, only he can do these (closed when: each line closes):
+2. Owner only (closed when: each line closes):
+   - R2 store (D406). closed when: runbook 17 step 8 passes.
    - `secrets:push` (Guardrails). closed when: those Unverified lines close.
    - Settings > General: tick "Automatically delete head branches". closed when: the repo API shows `delete_branch_on_merge` true.
    - Deploy Hook secret `VERCEL_DEPLOY_HOOK_WEB`, hourly deploy check (D375 amendment). closed when: it exists and `deploy-due.yml` ran green once.

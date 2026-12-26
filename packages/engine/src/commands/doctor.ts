@@ -4,7 +4,7 @@ import { secretsFromEnv } from "../context.js";
 import { createGitRunner } from "../git/runGit.js";
 import { createJevClient } from "../judge/jevClient.js";
 import { type DoctorDeps, formatDoctor, runDoctor } from "../ops/doctor.js";
-import { createVercelBlobClient } from "../publish/blob.js";
+import { contentStoreFrom } from "../publish/contentStore.js";
 
 const USAGE = "Usage: singularity doctor [--online] [--json]";
 
@@ -32,7 +32,7 @@ export function makeDoctorCommand(overrides: Partial<DoctorDeps> = {}): CommandR
       nodeVersion: process.versions.node,
       git: createGitRunner(ctx.root),
       createJev: createJevClient,
-      createBlob: createVercelBlobClient,
+      createBlob: contentStoreFrom,
       timeoutMs: ONLINE_TIMEOUT_MS,
       ...overrides,
     };

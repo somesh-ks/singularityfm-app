@@ -10,6 +10,13 @@ on:
         required: false
       BLOB_READ_WRITE_TOKEN:
         required: false
+      # The content store in Cloudflare R2, when vars.SINGULARITY_BLOB_STORE says so (D406).
+      R2_ENDPOINT:
+        required: false
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
       SPEECHIFY_API_KEY:
         required: false
       # A Postgres login that sees only the cost ledger and the character count (D381, runbook 14),
@@ -82,12 +89,16 @@ jobs:
         shell: bash
         env:
           HAS_BLOB: ${{ secrets.BLOB_READ_WRITE_TOKEN != '' }}
+          STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          # With the long-lived Blob token the engine needs nothing from Vercel: the pull below (which
+          # With the store in R2 (D406) or the long-lived Blob token the engine needs nothing from Vercel: the pull below (which
           # also needs a working VERCEL_TOKEN, and failed with "User not found" while that secret was
           # dead, leaving every briefing without stored audio) is skipped, saving its 10 to 20 seconds.
-          if [ "$HAS_BLOB" = "true" ]; then exit 0; fi
+          # Trimmed at both ends, as usesR2 does.
+          store="${STORE#"${STORE%%[![:space:]]*}"}"
+          store="${store%"${store##*[![:space:]]}"}"
+          if [ "$HAS_BLOB" = "true" ] || [ "$store" = r2 ]; then exit 0; fi
           # Vercel Blob hides its long-lived token and issues short-lived OIDC credentials instead.
           # Pull them with the Vercel token; the engine reads VERCEL_OIDC_TOKEN and BLOB_STORE_ID.
           # The CLI edits .gitignore and writes .vercel and .env.local, which the publish write guard
@@ -119,6 +130,11 @@ jobs:
         shell: bash
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           for attempt in 1 2 3; do
             pnpm run --silent singularity -- content pull --track || { sleep $((attempt * 10)); continue; }
@@ -133,6 +149,11 @@ jobs:
           # When set, the engine uploads with this long-lived token and ignores the OIDC pair below,
           # which the CLI issues for the development environment that the Blob store may not allow.
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           SPEECHIFY_API_KEY: ${{ secrets.SPEECHIFY_API_KEY }}
           SPEECHIFY_VOICE_ID: ${{ vars.SPEECHIFY_VOICE_ID }}
           # The second host of a discussion episode, as the site has it, so a turn narrated here is
@@ -157,6 +178,11 @@ jobs:
         shell: bash
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           for attempt in 1 2 3; do
             pnpm run --silent singularity -- content push || { sleep $((attempt * 10)); continue; }

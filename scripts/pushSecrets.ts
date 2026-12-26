@@ -17,6 +17,10 @@ const GITHUB_SECRETS = [
   "FIRECRAWL_API_KEY",
   "SPEECHIFY_API_KEY",
   "BLOB_READ_WRITE_TOKEN",
+  // The content store in Cloudflare R2 (D406, runbook section 17).
+  "R2_ENDPOINT",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
   // The private store the weekly config snapshot goes to (D300).
   "VERCEL_TOKEN",
   "GEMINI_API_KEY",
@@ -41,6 +45,8 @@ const GITHUB_VARIABLES = [
   // daily spend limit: set by hand until now, so a new machine or a rotated key could miss them.
   "SINGULARITY_CONFIG_STORE",
   "SINGULARITY_STATE_STORE",
+  "SINGULARITY_BLOB_STORE",
+  "SINGULARITY_STORE_PAUSED",
   "SPEECHIFY_VOICE_ID_B",
   "SINGULARITY_DAILY_USD_CEILING",
 ];
@@ -58,6 +64,11 @@ const VERCEL_ENV = [
   "SPEECHIFY_VOICE_ID",
   "SPEECHIFY_MONTHLY_CHARS",
   "BLOB_READ_WRITE_TOKEN",
+  "R2_ENDPOINT",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
+  "SINGULARITY_BLOB_STORE",
+  "SINGULARITY_STORE_PAUSED",
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_ADMIN_KEY",
   "TYPESAFE_API_KEY",
@@ -263,6 +274,14 @@ function main(): void {
       continue;
     }
     try {
+      // Letting writes go on with the store switch unsent would put them in the store being left.
+      if (
+        target.name === "SINGULARITY_STORE_PAUSED" &&
+        value !== "1" &&
+        failed.includes("SINGULARITY_BLOB_STORE")
+      ) {
+        throw new Error("not sent, because SINGULARITY_BLOB_STORE was not");
+      }
       switch (target.where) {
         case "github-secret":
           run("gh", ["secret", "set", target.name, "--repo", repo], value, childEnv);

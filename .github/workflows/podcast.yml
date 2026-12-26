@@ -42,6 +42,11 @@ jobs:
       # live copy of the script goes (streams/), so the site can play the opening while the rest is
       # written. Without it the episode is made as before, with no copy and no resume.
       BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+      SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+      SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       # The config store (D149), as in run.yml's Gate step: the episode reads the topics the app
       # saved, not a run-old copy. Either one unset leaves it on the committed files.
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -79,6 +84,11 @@ jobs:
         shell: bash
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           for attempt in 1 2 3; do
             pnpm run --silent singularity -- content pull --track || { sleep $((attempt * 10)); continue; }
@@ -124,6 +134,11 @@ jobs:
         shell: bash
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SINGULARITY_BLOB_STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
+          SINGULARITY_STORE_PAUSED: ${{ vars.SINGULARITY_STORE_PAUSED }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           for attempt in 1 2 3; do
             pnpm run --silent singularity -- content push || { sleep $((attempt * 10)); continue; }
@@ -157,5 +172,8 @@ jobs:
     secrets:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       SPEECHIFY_API_KEY: ${{ secrets.SPEECHIFY_API_KEY }}
       AUDIO_DATABASE_URL: ${{ secrets.AUDIO_DATABASE_URL }}

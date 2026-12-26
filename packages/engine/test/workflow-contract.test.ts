@@ -44,6 +44,8 @@ const PLACEHOLDERS: Record<string, string[]> = {
   '"$side"': [SIDE_RUNS_FILE],
   // audio.yml's publish call: the prune flags it can pass.
   '"${prune_args[@]}"': ["--prune", "120", "--prune-now"],
+  // store-copy.yml's call with everything on; with no keys here it stops before it reads a store.
+  '"${copy_args[@]}"': ["--to", "r2", "--apply"],
   // health.yml's probe output (empty on a day without the probe); a failed probe wrote none,
   // which must not be a usage error.
   '"$PERF"': [join(tmpdir(), `singularity-contract-perf-${process.pid}-missing.json`)],

@@ -42,6 +42,8 @@ export function secretsFromEnv(env: Env): string[] {
     env.FIRECRAWL_API_KEY,
     env.SPEECHIFY_API_KEY,
     env.BLOB_READ_WRITE_TOKEN,
+    env.R2_ACCESS_KEY_ID,
+    env.R2_SECRET_ACCESS_KEY,
     env.VERCEL_OIDC_TOKEN,
     env.VERCEL_TOKEN,
     env.DATABASE_URL,

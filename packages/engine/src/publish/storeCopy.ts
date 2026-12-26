@@ -119,13 +119,15 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     const path = key.startsWith(CONTENT_PREFIX) ? key.slice(CONTENT_PREFIX.length) : null;
     return path !== null && path in manifest.files ? path : null;
   };
-  /** The hash the other store's manifest gives a copy, if that manifest is not older than it. */
+  /**
+   * Whether a pass that ended well made this copy: only such a pass writes the manifest, and last. A
+   * pass that stopped may have copied a file as it was before a change, so what it left is read again.
+   */
+  const settled = (copy: BlobListItem): boolean =>
+    heldManifest !== undefined && heldManifest.uploadedAt.getTime() > copy.uploadedAt.getTime();
+  /** The hash the other store's manifest gives a copy, if that manifest speaks for it. */
   const recorded = (copy: BlobListItem, path: string | null): string | undefined =>
-    path !== null &&
-    heldManifest !== undefined &&
-    heldManifest.uploadedAt.getTime() >= copy.uploadedAt.getTime()
-      ? earlierFiles[path]
-      : undefined;
+    path !== null && settled(copy) ? earlierFiles[path] : undefined;
   /** Already copied since it last changed, and, for a listed file, with its new hash on record. */
   const done = (item: BlobListItem): boolean => {
     const copy = held.get(item.pathname);
@@ -135,7 +137,7 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
     const path = pathOf(item.pathname);
     if (copy && path === null && !TEXT.test(item.pathname) && copy.size === item.size) return true;
     if (!copy || copy.uploadedAt.getTime() < item.uploadedAt.getTime() + SETTLED_MS) return false;
-    return path === null || recorded(copy, path) !== undefined;
+    return path === null ? settled(copy) : recorded(copy, path) !== undefined;
   };
 
   const objects = source.filter((item) => item.pathname !== CONTENT_MANIFEST_KEY);
@@ -242,18 +244,6 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   if (unhashed.length > 0) {
     throw new Error(`no hash for ${unhashed.slice(0, 5).join(", ")}: run the copy again`);
   }
-  // Last, so a copy that stopped half way never reads as a whole store.
-  await to.client.put(
-    CONTENT_MANIFEST_KEY,
-    new TextEncoder().encode(JSON.stringify({ ...manifest, files })),
-    { contentType: "application/json", cacheControlMaxAge: CONTENT_CACHE_SECONDS },
-  );
-
-  // An episode deleted since the last copy would otherwise stay readable at its address.
-  const gone = [...held.keys()].filter((key) => key.startsWith(CONTENT_PREFIX) && !listed.has(key));
-  if (gone.length > 0) await to.client.del(gone);
-  result.removed = gone.length;
-
   const copied = new Set((await listStore(to.client)).map((item) => item.pathname));
   const missing = objects.filter((item) => !copied.has(item.pathname));
   if (missing.length > 0) {
@@ -267,5 +257,16 @@ export async function copyStore(input: CopyInput): Promise<CopyResult> {
   const [was, is] = [new Set(first), new Set(last)];
   const moved = last.find((entry) => !was.has(entry)) ?? first.find((entry) => !is.has(entry));
   if (moved) throw new Error(`${moved.split("\t")[0]} changed during the copy: run it again`);
+  // Last, so a copy that stopped half way never reads as a whole store.
+  await to.client.put(
+    CONTENT_MANIFEST_KEY,
+    new TextEncoder().encode(JSON.stringify({ ...manifest, files })),
+    { contentType: "application/json", cacheControlMaxAge: CONTENT_CACHE_SECONDS },
+  );
+
+  // An episode deleted since the last copy would otherwise stay readable at its address.
+  const gone = [...held.keys()].filter((key) => key.startsWith(CONTENT_PREFIX) && !listed.has(key));
+  if (gone.length > 0) await to.client.del(gone);
+  result.removed = gone.length;
   return result;
 }

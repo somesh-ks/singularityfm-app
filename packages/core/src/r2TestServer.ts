@@ -81,7 +81,7 @@ export function fakeBucket(pageSize = 1000): FakeBucket {
           "cache-control": headers.get("cache-control") ?? "",
           "x-amz-meta-write": headers.get("x-amz-meta-write") ?? "",
         },
-        clock.now,
+        ++clock.now,
       );
       return new Response(null, { status: 200, headers: { etag } });
     }

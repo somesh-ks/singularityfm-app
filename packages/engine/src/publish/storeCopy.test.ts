@@ -142,6 +142,19 @@ describe("copyStore", () => {
     expect(to.bucket.objects.get("audio/2026-12-25.abc.mp3")?.body).toHaveLength(3);
   });
 
+  // Copied as it was before a charge, by a pass that then failed. Trusted for its later date, it
+  // would give the new store too low a count, and the month could overspend.
+  it("reads a file again when the pass that copied it did not finish", async () => {
+    const from = store(OLD);
+    const to = store(NEW);
+    fill(from.bucket, OLD);
+    from.bucket.seed("state/usage.json", "[2]");
+    to.bucket.clock.now += HOUR;
+    to.bucket.seed("state/usage.json", "[1]");
+    await copyStore({ from: from.end, to: to.end, apply: true, fetch: from.read });
+    expect(to.bucket.text("state/usage.json")).toBe("[2]");
+  });
+
   // A charge made seconds before the last copy, read through the CDN, would come over as it was.
   it("reads a file written moments ago from the store, not its public address", async () => {
     const from = store(OLD);
@@ -194,6 +207,8 @@ describe("copyStore", () => {
     await expect(copyStore({ from: from.end, to: to.end, apply: true, fetch })).rejects.toThrow(
       "audio/2026-12-25.abc.mp3 changed during the copy",
     );
+    // No manifest: the next pass must not trust what this one copied.
+    expect(to.bucket.text(CONTENT_MANIFEST_KEY)).toBeNull();
   });
 
   it("stops on a file that does not match the manifest, before it writes a manifest", async () => {

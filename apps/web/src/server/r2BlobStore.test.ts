@@ -41,7 +41,16 @@ describe("the R2 narrate store", () => {
 
   // The month's character count: a write on a stale read erases a charge (2026-11-04).
   it("keeps both changes when two writers update one document at once", async () => {
-    const { bucket, store } = open();
+    const bucket = fakeBucket();
+    // The public address may answer from a cache, so a read through it fails here.
+    const cached = async () => {
+      throw new Error("read through the public address");
+    };
+    const store = createR2BlobStore(
+      FAKE_R2,
+      cached,
+      createR2Client(FAKE_R2, { fetch: bucket.fetch }),
+    );
     bucket.seed("state/usage.json", "[]");
     const add = (name: string) =>
       updateCurrent(store, "state/usage.json", JSON_FILE, (text) =>
@@ -49,8 +58,6 @@ describe("the R2 narrate store", () => {
       );
     await Promise.all([add("a"), add("b")]);
     expect(JSON.parse(bucket.text("state/usage.json") ?? "[]").sort()).toEqual(["a", "b"]);
-    // Read from the bucket, never through the public address and its cache.
-    expect(bucket.calls.some((call) => call.startsWith("GET state/"))).toBe(true);
   });
 });
 

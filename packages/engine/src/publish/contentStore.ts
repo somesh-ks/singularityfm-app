@@ -80,13 +80,24 @@ export function createR2BlobClient(
   };
 }
 
-/** R2 when the settings reach it; throws, naming what is missing, when they do not. */
-export function r2StoreFrom(env: StoreEnv): ConditionalBlobClient {
+/** The bucket's settings; throws, naming what is missing, when they do not reach it. */
+function r2SettingsFrom(env: StoreEnv): R2Settings {
   const settings = readR2Settings(env, site.files);
   if (settings === null) {
     throw new Error(`the R2 store needs ${missingR2Settings(env).join(", ")}`);
   }
-  return createR2BlobClient(settings);
+  return settings;
+}
+
+export const r2StoreFrom = (env: StoreEnv): ConditionalBlobClient =>
+  createR2BlobClient(r2SettingsFrom(env));
+
+/** Reads an R2 file by its public address, through the key: past the cache, and with the host down. */
+export function r2Reader(env: StoreEnv): (url: string) => Promise<Response> {
+  const r2 = createR2Client(r2SettingsFrom(env));
+  return async (url) =>
+    (await r2.get(decodeURIComponent(new URL(url).pathname.slice(1))))?.response ??
+    new Response(null, { status: 404 });
 }
 
 /** Vercel Blob: the long-lived token, else the short-lived pair `vercel env pull` issues, else null. */

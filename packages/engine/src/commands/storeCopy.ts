@@ -5,7 +5,7 @@ import site from "../../../../site.json" with { type: "json" };
 import { type CommandContext, type CommandRun, redact, secretsFromEnv } from "../context.js";
 import { emit } from "../curate/output.js";
 import type { ConditionalBlobClient } from "../publish/blob.js";
-import { r2StoreFrom, vercelStoreFrom } from "../publish/contentStore.js";
+import { r2Reader, r2StoreFrom, vercelStoreFrom } from "../publish/contentStore.js";
 import { CONTENT_MANIFEST_KEY } from "../publish/contentSync.js";
 import { type CopyResult, copyStore, type StoreEnd } from "../publish/storeCopy.js";
 import { connectConfigStore, databaseSecrets, type SqlClient } from "../store/configPaths.js";
@@ -51,7 +51,7 @@ function describe(result: CopyResult, to: string, apply: boolean): string[] {
     `Would copy ${copied.length} of ${listed} objects (${megabytes(bytes)}) to ${to}; ${unchanged} are there already. Nothing was written.`,
     to === "r2"
       ? `On Vercel's free plan this can use up to ${copied.length} of the month's 10,000 simple operations. Add --apply to copy.`
-      : `On Vercel's free plan each copy can use up to ${copied.length + 1 + lists} of the month's 2,000 writes (the manifest and ${lists} listings count too), less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
+      : `On Vercel's free plan each copy can use about ${copied.length + 1 + lists} of the month's 2,000 writes (the manifest and ${lists} listings count too), less one for each file Blob still holds unchanged. Past that Vercel blocks the store. Add --apply to copy.`,
   ];
 }
 
@@ -111,11 +111,12 @@ export function makeStoreCopyCommand(deps: StoreCopyDeps = {}): CommandRun {
       const blob = await blobEnd(vercel, named);
       const r2: StoreEnd = { client: deps.r2 ?? r2StoreFrom(ctx.env), base: site.files };
       const [source, target] = to === "r2" ? [blob, r2] : [r2, blob];
+      const read = deps.fetch ?? (to === "blob" ? r2Reader(ctx.env) : undefined);
       const result = await copyStore({
         from: source,
         to: target,
         apply,
-        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        ...(read ? { fetch: read } : {}),
         log: (line) => ctx.log.info(line),
       });
       emit(ctx, describe(result, to, apply), {

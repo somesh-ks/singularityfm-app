@@ -274,6 +274,14 @@ function main(): void {
       continue;
     }
     try {
+      // Letting writes go on with the store switch unsent would put them in the store being left.
+      if (
+        target.name === "SINGULARITY_STORE_PAUSED" &&
+        value !== "1" &&
+        failed.includes("SINGULARITY_BLOB_STORE")
+      ) {
+        throw new Error("not sent, because SINGULARITY_BLOB_STORE was not");
+      }
       switch (target.where) {
         case "github-secret":
           run("gh", ["secret", "set", target.name, "--repo", repo], value, childEnv);

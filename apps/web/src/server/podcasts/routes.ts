@@ -1,4 +1,3 @@
-import { mapConcurrent } from "@singularityfm/engine/concurrency";
 import type { ApiResult } from "../http";
 import {
   APPLE_FALLBACK_PER_MINUTE,
@@ -83,6 +82,8 @@ function indexFailure(error: unknown): ApiResult<ErrorBody> {
 
 export interface PodcastDeps {
   index: IndexGet;
+  /** The index asked show by show, to give Apple's order pages; its failures never rest `index`. */
+  lookup?: IndexGet;
   apple: AppleSearch;
   /** Apple's top charts; a shelf falls back to the index's trending list without it. */
   chart?: AppleChart;
@@ -216,7 +217,8 @@ function indexShowByApple(appleId: number, deps: PodcastDeps): Promise<ShowRow |
   if (under) return under;
   const work = (async () => {
     try {
-      const body = await deps.index("/podcasts/byitunesid", { id: String(appleId) });
+      const ask = deps.lookup ?? deps.index;
+      const body = await ask("/podcasts/byitunesid", { id: String(appleId) });
       const feed = (body as Raw | null)?.feed;
       const row =
         feed && typeof feed === "object" && !Array.isArray(feed)
@@ -235,12 +237,6 @@ function indexShowByApple(appleId: number, deps: PodcastDeps): Promise<ShowRow |
   void work.finally(() => asking.delete(appleId));
   return work;
 }
-
-/** Apple's results as rows; none of them has a page of ours to open. */
-const appleRows = (results: Raw[], deps: PodcastDeps): ShowRow[] =>
-  results
-    .map((result) => showFromApple(result, deps.sign))
-    .filter((row): row is ShowRow => row !== null);
 
 /**
  * Apple's order first, the index's pages second. Apple ranks by what people play, so a famous show
@@ -299,10 +295,16 @@ export async function searchShows(
       return null;
     }
   };
-  const fromApple = async (bucket: string, perMinute: number): Promise<Raw[] | "busy" | "down"> => {
+  /** Apple's shows; one it words in a way we cannot read counts as Apple being down. */
+  const fromApple = async (
+    bucket: string,
+    perMinute: number,
+  ): Promise<ShowRow[] | "busy" | "down"> => {
     if (!(await deps.limit(bucket, perMinute))) return "busy";
     try {
-      return await deps.apple(term, SEARCH_MAX);
+      return (await deps.apple(term, SEARCH_MAX))
+        .map((result) => showFromApple(result, deps.sign))
+        .filter((row): row is ShowRow => row !== null);
     } catch {
       return "down";
     }
@@ -338,21 +340,37 @@ export async function searchShows(
       ? failure(503, "rate_limited", "Search is busy. Try again in a minute.")
       : unfinished();
   }
-  const rows = appleRows(apple, deps);
   if (indexRows === null) {
     // The index is down: it is not asked again show by show, and its return is noticed within minutes.
-    const shows = uniqueShows(rows);
+    const shows = uniqueShows(apple);
     return shows.length > 0 ? answer(shows, "apple", EDGE_SECONDS.degraded) : unfinished();
   }
-  const { shows, whole } = await blend(indexRows, rows, deps);
+  const { shows, whole } = await blend(indexRows, apple, deps);
   const seconds = indexed ? EDGE_SECONDS.search : EDGE_SECONDS.search_apple;
   return answer(shows, indexed ? "index" : "apple", whole ? seconds : EDGE_SECONDS.degraded);
 }
 
 export const TRENDING_MAX = 30;
 
-/** A chart's lookups under way at once: seven charts open together on a cold Search page. */
+/** Lookups under way at once in this instance, across charts: a cold Search page opens seven. */
 const CHART_LOOKUPS_AT_ONCE = 5;
+let chartLookups = 0;
+const waiting: (() => void)[] = [];
+
+/** `work` once one of the shared slots is free, first come first served. */
+async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  if (chartLookups >= CHART_LOOKUPS_AT_ONCE) {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+  } else chartLookups++;
+  try {
+    return await work();
+  } finally {
+    // The slot is handed on, so the count drops only when no one waits.
+    const next = waiting.shift();
+    if (next) next();
+    else chartLookups--;
+  }
+}
 
 /** True for a topic Apple has a chart for; "" is the whole store's. */
 const charted = (topic: string): boolean => topic === "" || Object.hasOwn(APPLE_GENRES, topic);
@@ -365,21 +383,15 @@ async function chartShows(
   if (!deps.chart) return null;
   try {
     const ids = await deps.chart(APPLE_GENRES[topic] ?? null, TRENDING_MAX);
-    const rows = await mapConcurrent(ids, CHART_LOOKUPS_AT_ONCE, (id) =>
-      indexShowByApple(id, deps),
-    );
+    const rows = await Promise.all(ids.map((id) => inTurn(() => indexShowByApple(id, deps))));
     const shows = uniqueShows(rows.flatMap((row) => row ?? []));
     if (shows.length < CHART_MIN) return null;
-    // A chart the index answered for (a show it lacks included) is kept for hours, else briefly.
-    const answered = rows.filter((row) => row !== undefined).length;
-    return { shows, complete: answered >= ids.length * CHART_COMPLETE };
+    // Kept for hours only when the index answered every lookup, "I lack that show" included.
+    return { shows, complete: !rows.includes(undefined) };
   } catch {
     return null;
   }
 }
-
-/** The share of a chart's lookups the index must answer before the shelf is kept for the full window. */
-const CHART_COMPLETE = 0.8;
 
 /** A chart with fewer shows than this is a broken one: the index's trending list answers instead. */
 const CHART_MIN = 5;

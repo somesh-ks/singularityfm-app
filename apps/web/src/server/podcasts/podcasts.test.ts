@@ -315,13 +315,14 @@ describe("podcast routes", () => {
   });
 
   // Kodus, 25 Dec: seven cold shelves could send 210 calls at once and trip the breaker for everyone.
-  it("asks the index for a show two charts share once, and for a few of a chart's shows at a time", async () => {
-    const ids = Array.from({ length: 30 }, (_, i) => 7000 + i);
+  it("asks the index for a show two charts share once, and for a few shows at a time across charts", async () => {
+    // Genres 1489 (news) and 1402 (design): 20 shows each, 10 of them in both.
+    const ids = (from: number) => Array.from({ length: 20 }, (_, i) => from + i);
     const asked: string[] = [];
     let under = 0;
     let most = 0;
     const shared = deps({
-      chart: async () => ids,
+      chart: async (genre) => ids(genre === 1489 ? 7000 : 7010),
       index: async (_path, params) => {
         asked.push(params.id ?? "");
         under++;
@@ -337,7 +338,21 @@ describe("podcast routes", () => {
       ["news", "design"].map((topic) => trendingShows(new URLSearchParams({ topic }), shared)),
     );
     expect(asked).toHaveLength(30);
-    expect(most).toBeLessThanOrEqual(10);
+    expect(most).toBeLessThanOrEqual(5);
+  });
+
+  // CodeRabbit, 26 Dec: one unreadable Apple row failed a search the index had answered.
+  it("gives the index's shows when Apple's answer cannot be read", async () => {
+    const answer = await searchShows(
+      "latent",
+      deps({
+        apple: async () => [null] as unknown as Record<string, unknown>[],
+        index: async () => ({
+          feeds: [{ id: 1, title: "Latent", url: "https://a.example/l.xml" }],
+        }),
+      }),
+    );
+    expect(answer.body).toMatchObject({ source: "index", shows: [{ id: 1 }] });
   });
 });
 

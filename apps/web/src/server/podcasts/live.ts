@@ -18,6 +18,8 @@ export const PER_CLIENT_PER_MINUTE = 120;
 export const FILES_PER_CLIENT_PER_MINUTE = 300;
 
 const breaker = newBreaker();
+/** Its own breaker, so failed lookups of a chart's shows never refuse the list that stands in for it. */
+const lookupBreaker = newBreaker();
 
 /** Time spent waiting on each upstream in one request, for the Server-Timing header. */
 export type Spent = Record<"index" | "apple", number>;
@@ -44,6 +46,7 @@ export function liveDeps(spent?: Spent): PodcastDeps | null {
   if (!keys) return null;
   return {
     index: timed(spent, "index", createIndexClient({ keys, fetch, breaker })),
+    lookup: timed(spent, "index", createIndexClient({ keys, fetch, breaker: lookupBreaker })),
     apple: timed(spent, "apple", createAppleSearch(fetch)),
     chart: timed(spent, "apple", createAppleChart(fetch)),
     sign: createSigner(keys.secret),

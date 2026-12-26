@@ -4,7 +4,7 @@ import { canonicalTrending, trendingShows } from "../../../server/podcasts/route
 
 export const prerender = false;
 
-/** GET /api/podcasts/trending?topic=&lang=: the index's trending shows, for one topic or all. */
+/** GET /api/podcasts/trending?topic=&lang=: Apple's chart for one topic or all, else the index's trending shows. */
 export const GET = podcastRoute("trending", {
   canonical: canonicalTrending,
   handle: async (params, deps) => toResponse(await trendingShows(params, deps)),

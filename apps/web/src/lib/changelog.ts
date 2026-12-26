@@ -18,6 +18,12 @@ export interface Release {
 
 export const CHANGELOG: readonly Release[] = [
   {
+    version: "0.30.0",
+    date: "2026-12-26",
+    description:
+      "Topics now show the podcasts people listen to most, as a grid of covers that each open the show. Search puts well-known shows first and lists up to 20 of them. Covers in lists are lighter, so pages fill in faster.",
+  },
+  {
     version: "0.29.0",
     date: "2026-11-27",
     description:

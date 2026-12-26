@@ -200,6 +200,160 @@ describe("podcast routes", () => {
       uniqueShows([row("https://Feeds.example/a/"), row("http://feeds.example/a")]),
     ).toHaveLength(1);
   });
+  // Measured 27 Nov: the index's trending list shared 0 or 1 of Apple's top 25 in every topic.
+  it("draws a topic's shelf from Apple's chart, as the index's own shows, so famous shows lead and open a page", async () => {
+    const feeds: Record<string, unknown> = {
+      "11": { id: 101, itunesId: 11, title: "Famous", url: "https://a.example/f.xml" },
+      "12": { id: 102, itunesId: 12, title: "Also known", url: "https://a.example/g.xml" },
+      "13": { id: 103, itunesId: 13, title: "Third", url: "https://a.example/h.xml" },
+      "14": { id: 104, itunesId: 14, title: "Fourth", url: "https://a.example/i.xml" },
+      "15": { id: 105, itunesId: 15, title: "Fifth", url: "https://a.example/j.xml" },
+    };
+    const asked: string[] = [];
+    const answer = await trendingShows(
+      new URLSearchParams({ lang: "en", topic: "technology" }),
+      deps({
+        chart: async (genre) => {
+          asked.push(String(genre));
+          return [11, 12, 13, 14, 15];
+        },
+        index: async (path, params) => {
+          if (path === "/podcasts/byitunesid") return { feed: feeds[params.id ?? ""] };
+          throw new Error("trending is not asked when the chart answers");
+        },
+      }),
+    );
+    expect(asked).toEqual(["1318"]);
+    expect(answer.body).toMatchObject({
+      shows: [{ id: 101, title: "Famous" }, { id: 102 }, {}, {}, {}],
+    });
+  });
+
+  it("leads a search with Apple's order and gives its shows the index's page ids", async () => {
+    const indexFeed = (id: number, title: string, itunesId: number | null) => ({
+      id,
+      itunesId,
+      title,
+      url: `https://a.example/${id}.xml`,
+    });
+    const answer = await searchShows(
+      "the daily",
+      deps({
+        apple: async () => [
+          { collectionId: 77, collectionName: "The Daily", feedUrl: "https://a.example/daily.xml" },
+        ],
+        index: async (path) =>
+          path === "/podcasts/byitunesid"
+            ? { feed: indexFeed(900, "The Daily", 77) }
+            : { feeds: [indexFeed(1, "Daily Lunch", null), indexFeed(2, "Daily Walk", null)] },
+      }),
+    );
+    expect(answer.body).toMatchObject({
+      source: "index",
+      shows: [{ id: 900, title: "The Daily" }, { id: 1 }, { id: 2 }],
+    });
+  });
+
+  // Kodus, 25 Dec: Apple-only rows have no page to open, and up to 20 of them led the list.
+  it("never lets a show with no page push out, or stand for, one the index has", async () => {
+    const appleOnly = Array.from({ length: 20 }, (_, i) => ({
+      collectionId: 5000 + i,
+      collectionName: `Apple only ${i}`,
+      feedUrl: i === 0 ? "http://a.example/1.xml/" : `https://b.example/${i}.xml`,
+    }));
+    const feeds = [1, 2].map((id) => ({
+      id,
+      title: `Show ${id}`,
+      url: `https://a.example/${id}.xml`,
+    }));
+    const answer = await searchShows(
+      "show",
+      deps({
+        apple: async () => appleOnly,
+        index: async (path) => (path === "/podcasts/byitunesid" ? { feed: [] } : { feeds }),
+      }),
+    );
+    const { shows } = answer.body as { shows: ShowRow[] };
+    expect(shows.slice(0, 3).map((show) => show.id)).toEqual([1, 2, null]);
+  });
+
+  // Kodus, 25 Dec: an hour's index outage was kept as Apple's rows, none of which opens, for a day.
+  it("keeps Apple's answer for minutes, not a day, when the index was down, and does not ask it again", async () => {
+    let asked = 0;
+    const answer = await searchShows(
+      "latent space",
+      deps({
+        index: async () => {
+          asked++;
+          throw new Error("down");
+        },
+      }),
+    );
+    expect(asked).toBe(1);
+    expect(answer.headers?.["Vercel-CDN-Cache-Control"]).toMatch(/^max-age=300,/);
+  });
+
+  it("still finds a show only Apple has in a minute when other searches used up Apple's ordering", async () => {
+    const limit = async (bucket: string) => bucket !== "podcasts:apple-lead";
+    const only = await searchShows("latent", deps({ index: async () => ({ feeds: [] }), limit }));
+    expect(only.body).toMatchObject({ source: "apple", shows: [{ title: "Latent Space" }] });
+    // A search the index can answer leaves those kept-back slots alone.
+    const taken: string[] = [];
+    await searchShows(
+      "latent",
+      deps({
+        index: async () => ({
+          feeds: [{ id: 1, title: "Latent", url: "https://a.example/l.xml" }],
+        }),
+        limit: async (bucket) => {
+          taken.push(bucket);
+          return limit(bucket);
+        },
+      }),
+    );
+    expect(taken).toEqual(["podcasts:apple-lead"]);
+  });
+
+  // Kodus, 25 Dec: seven cold shelves could send 210 calls at once and trip the breaker for everyone.
+  it("asks the index for a show two charts share once, and for a few shows at a time across charts", async () => {
+    // Genres 1489 (news) and 1402 (design): 20 shows each, 10 of them in both.
+    const ids = (from: number) => Array.from({ length: 20 }, (_, i) => from + i);
+    const asked: string[] = [];
+    let under = 0;
+    let most = 0;
+    const shared = deps({
+      chart: async (genre) => ids(genre === 1489 ? 7000 : 7010),
+      index: async (_path, params) => {
+        asked.push(params.id ?? "");
+        under++;
+        most = Math.max(most, under);
+        await Promise.resolve();
+        under--;
+        return {
+          feed: { id: Number(params.id), title: "S", url: `https://c.example/${params.id}` },
+        };
+      },
+    });
+    await Promise.all(
+      ["news", "design"].map((topic) => trendingShows(new URLSearchParams({ topic }), shared)),
+    );
+    expect(asked).toHaveLength(30);
+    expect(most).toBeLessThanOrEqual(5);
+  });
+
+  // CodeRabbit, 26 Dec: one unreadable Apple row failed a search the index had answered.
+  it("gives the index's shows when Apple's answer cannot be read", async () => {
+    const answer = await searchShows(
+      "latent",
+      deps({
+        apple: async () => [null] as unknown as Record<string, unknown>[],
+        index: async () => ({
+          feeds: [{ id: 1, title: "Latent", url: "https://a.example/l.xml" }],
+        }),
+      }),
+    );
+    expect(answer.body).toMatchObject({ source: "index", shows: [{ id: 1 }] });
+  });
 });
 
 describe("a pasted link", () => {

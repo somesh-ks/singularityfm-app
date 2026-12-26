@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { recordingFaults, toResponse } from "../http";
 import { sharedLimit } from "../rateLimit";
-import { createAppleSearch } from "./apple";
+import { createAppleChart, createAppleSearch } from "./apple";
 import { createIndexClient, indexKeys, newBreaker } from "./podcastIndex";
 import { type Canonical, failure, type PodcastDeps } from "./routes";
 import { createSigner } from "./signing";
@@ -14,15 +14,41 @@ import { createSigner } from "./signing";
 
 /** Function runs per client a minute, across all podcast routes; edge hits do not count. */
 export const PER_CLIENT_PER_MINUTE = 120;
+/** The same for the two file routes: a few pages of covers no edge holds yet, never an open tap. */
+export const FILES_PER_CLIENT_PER_MINUTE = 300;
 
 const breaker = newBreaker();
+/** Its own breaker, so failed lookups of a chart's shows never refuse the list that stands in for it. */
+const lookupBreaker = newBreaker();
 
-export function liveDeps(): PodcastDeps | null {
+/** Time spent waiting on each upstream in one request, for the Server-Timing header. */
+export type Spent = Record<"index" | "apple", number>;
+
+/** `fn` timed into `spent[name]`; parallel calls add up, so the figure is work, not wall time. */
+function timed<A extends unknown[], R>(
+  spent: Spent | undefined,
+  name: keyof Spent,
+  fn: (...args: A) => Promise<R>,
+): (...args: A) => Promise<R> {
+  if (!spent) return fn;
+  return async (...args) => {
+    const start = performance.now();
+    try {
+      return await fn(...args);
+    } finally {
+      spent[name] += performance.now() - start;
+    }
+  };
+}
+
+export function liveDeps(spent?: Spent): PodcastDeps | null {
   const keys = indexKeys(process.env);
   if (!keys) return null;
   return {
-    index: createIndexClient({ keys, fetch, breaker }),
-    apple: createAppleSearch(fetch),
+    index: timed(spent, "index", createIndexClient({ keys, fetch, breaker })),
+    lookup: timed(spent, "index", createIndexClient({ keys, fetch, breaker: lookupBreaker })),
+    apple: timed(spent, "apple", createAppleSearch(fetch)),
+    chart: timed(spent, "apple", createAppleChart(fetch)),
     sign: createSigner(keys.secret),
     limit: sharedLimit,
   };
@@ -38,6 +64,8 @@ export interface PodcastRouteOptions {
   canonical?: (params: URLSearchParams, now: number) => Canonical;
   /** How long the edge keeps the 308 to the canonical address. */
   redirectSeconds?: number;
+  /** A signed file (a cover, an extras file): counted apart, so a page of covers never uses up a search. */
+  files?: boolean;
   handle: (params: URLSearchParams, deps: PodcastDeps) => Promise<Response>;
   /** A route that costs several upstream calls a request keeps its own, smaller cap as well. */
   perMinute?: number;
@@ -68,11 +96,15 @@ export function podcastRoute(name: string, options: PodcastRouteOptions): APIRou
       }
       params = new URLSearchParams(canonical.query);
     }
-    const deps = liveDeps();
+    const started = performance.now();
+    const spent: Spent = { index: 0, apple: 0 };
+    const deps = liveDeps(spent);
     if (!deps) return notConfigured();
     const client = clientOf(request);
     const within =
-      (await deps.limit(`podcasts:${client}`, PER_CLIENT_PER_MINUTE)) &&
+      (await (options.files
+        ? deps.limit(`podcasts:files:${client}`, FILES_PER_CLIENT_PER_MINUTE)
+        : deps.limit(`podcasts:${client}`, PER_CLIENT_PER_MINUTE))) &&
       (options.perMinute === undefined ||
         (await deps.limit(`podcasts:${name}:${client}`, options.perMinute)));
     if (!within) {
@@ -80,7 +112,18 @@ export function podcastRoute(name: string, options: PodcastRouteOptions): APIRou
         ...failure(429, "rate_limited", "Too many requests. Try again in a minute."),
       });
     }
-    return options.handle(params, deps);
+    const response = await options.handle(params, deps);
+    // Where a slow answer went (index and Apple calls add up when made in parallel). Names only.
+    const total = performance.now() - started;
+    try {
+      response.headers.set(
+        "Server-Timing",
+        `index;dur=${spent.index.toFixed(0)}, apple;dur=${spent.apple.toFixed(0)}, total;dur=${total.toFixed(0)}`,
+      );
+    } catch {
+      // An immutable response goes without the header.
+    }
+    return response;
   };
   return recordingFaults(`api/podcasts/${name}`, get, { ours: (status) => status === 500 });
 }

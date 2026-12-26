@@ -20,3 +20,5 @@ The draft was a month old when it was merged with the first-run work (#842), and
 - Every search took one of the Apple slots that searches only Apple can answer need.
 
 Found on the last read: a chart that failed kept the trending list for six hours, and a chart with shows the index lacks was never kept long.
+
+Found after the merge, by a review that had not finished: the five-slot line for chart lookups also held shows already kept, and it had no end when the index was slow. Only a new call takes a slot now, and a lookup with no turn in 10 seconds counts as unanswered, so the shelf is kept five minutes or the trending list stands in.

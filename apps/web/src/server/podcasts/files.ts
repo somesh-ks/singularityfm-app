@@ -2,7 +2,7 @@ import type { ApiResult } from "../http";
 import { readCapped } from "../siteIcon";
 import { type FetchImpl, guardedFetch, type Resolver, resolveAll } from "../sourcePreview";
 import { USER_AGENT } from "./podcastIndex";
-import { failure, NEVER_KEPT } from "./routes";
+import { type Canonical, failure, NEVER_KEPT } from "./routes";
 import { stripTags } from "./shapes";
 import { type SignedKind, type Signer, verifySigned } from "./signing";
 
@@ -16,6 +16,7 @@ import { type SignedKind, type Signer, verifySigned } from "./signing";
 
 export const COVER_WIDTHS = [128, 256, 512] as const;
 export type CoverWidth = (typeof COVER_WIDTHS)[number];
+const WIDTHS_ONLY = "Ask for width 128, 256 or 512.";
 export const COVER_MAX_BYTES = 10 * 1024 * 1024;
 /** Publishers ship covers up to 3000 pixels square; past this a file is refused before decoding. */
 export const COVER_MAX_PIXELS = 25_000_000;
@@ -38,6 +39,27 @@ export interface FileDeps {
   /** Replaced in tests. */
   resize?: (bytes: Uint8Array, width: CoverWidth) => Promise<Uint8Array>;
 }
+
+/**
+ * A signed file's address with only the parameters its route reads, in one order. An extra one (a
+ * cache-buster) is answered a 308 to the plain address, so it never makes a second fetch and resize.
+ */
+export const canonicalFile =
+  (names: readonly string[]) =>
+  (params: URLSearchParams): Canonical => {
+    const query = new URLSearchParams();
+    for (const name of names) {
+      const value = params.get(name);
+      if (value === null) continue;
+      if (name === "w") {
+        // One written form per width: `0000256`, `256.0` and `0x100` all share `256`'s cache entry.
+        const width = COVER_WIDTHS.find((known) => known === Number(value));
+        if (width === undefined) return { error: failure(400, "invalid", WIDTHS_ONLY) };
+        query.set(name, String(width));
+      } else query.set(name, value);
+    }
+    return { query: query.toString() };
+  };
 
 type Checked = { url: string } | { error: ApiResult<{ error: string; message: string }> };
 
@@ -93,7 +115,7 @@ export async function coverFile(params: URLSearchParams, deps: FileDeps): Promis
   if ("error" in checked) return json(checked.error);
   const width = Number(params.get("w") ?? 512);
   if (!COVER_WIDTHS.includes(width as CoverWidth)) {
-    return json(failure(400, "invalid", "Ask for width 128, 256 or 512."));
+    return json(failure(400, "invalid", WIDTHS_ONLY));
   }
   const file = await fetchCapped(checked.url, "image/*", COVER_MAX_BYTES, deps);
   if (!file || !/^image\//i.test(file.type)) {

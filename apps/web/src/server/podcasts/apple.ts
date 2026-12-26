@@ -2,13 +2,16 @@ import type { FetchImpl } from "../sourcePreview";
 import { USER_AGENT } from "./podcastIndex";
 
 /**
- * Apple's podcast search (itunes.apple.com), the fallback when Podcast Index fails or finds nothing.
- * No key. Apple allows about 20 calls a minute in all, so the route asks the shared limiter for
- * one of APPLE_PER_MINUTE slots first, and the edge keeps an Apple answer a day.
+ * Apple's podcast search (itunes.apple.com): it orders a search the index answered, and answers alone
+ * when Podcast Index fails or finds nothing. No key. Apple allows about 20 calls a minute in all, so
+ * the route asks the shared limiter for a slot first: APPLE_LEAD_PER_MINUTE for the order, and
+ * APPLE_FALLBACK_PER_MINUTE kept back for searches only Apple can answer, so a busy minute costs the
+ * order of a list, never the list.
  */
 
 export const APPLE_SEARCH = "https://itunes.apple.com/search";
-export const APPLE_PER_MINUTE = 15;
+export const APPLE_LEAD_PER_MINUTE = 10;
+export const APPLE_FALLBACK_PER_MINUTE = 5;
 export const APPLE_TIMEOUT_MS = 2500;
 
 export type AppleSearch = (term: string, limit: number) => Promise<Record<string, unknown>[]>;

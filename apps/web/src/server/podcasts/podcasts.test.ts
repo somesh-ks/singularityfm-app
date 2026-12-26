@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { coverFile, extrasFile, parseChapters, parseCues, parseJsonTranscript } from "./files";
+import {
+  canonicalFile,
+  coverFile,
+  extrasFile,
+  parseChapters,
+  parseCues,
+  parseJsonTranscript,
+} from "./files";
 import { BREAKER_FAILURES, createIndexClient, newBreaker } from "./podcastIndex";
 import { type ResolveBody, resolveLink } from "./resolve";
 import {
@@ -252,6 +259,102 @@ describe("podcast routes", () => {
       source: "index",
       shows: [{ id: 900, title: "The Daily" }, { id: 1 }, { id: 2 }],
     });
+  });
+
+  // Kodus, 25 Dec: Apple-only rows have no page to open, and up to 20 of them led the list.
+  it("never lets a show with no page push out, or stand for, one the index has", async () => {
+    const appleOnly = Array.from({ length: 20 }, (_, i) => ({
+      collectionId: 5000 + i,
+      collectionName: `Apple only ${i}`,
+      feedUrl: i === 0 ? "http://a.example/1.xml/" : `https://b.example/${i}.xml`,
+    }));
+    const feeds = [1, 2].map((id) => ({
+      id,
+      title: `Show ${id}`,
+      url: `https://a.example/${id}.xml`,
+    }));
+    const answer = await searchShows(
+      "show",
+      deps({
+        apple: async () => appleOnly,
+        index: async (path) => (path === "/podcasts/byitunesid" ? { feed: [] } : { feeds }),
+      }),
+    );
+    const { shows } = answer.body as { shows: ShowRow[] };
+    expect(shows.slice(0, 3).map((show) => show.id)).toEqual([1, 2, null]);
+  });
+
+  // Kodus, 25 Dec: an hour's index outage was kept as Apple's rows, none of which opens, for a day.
+  it("keeps Apple's answer for minutes, not a day, when the index was down, and does not ask it again", async () => {
+    let asked = 0;
+    const answer = await searchShows(
+      "latent space",
+      deps({
+        index: async () => {
+          asked++;
+          throw new Error("down");
+        },
+      }),
+    );
+    expect(asked).toBe(1);
+    expect(answer.headers?.["Vercel-CDN-Cache-Control"]).toMatch(/^max-age=300,/);
+  });
+
+  it("still finds a show only Apple has in a minute when other searches used up Apple's ordering", async () => {
+    const limit = async (bucket: string) => bucket !== "podcasts:apple-lead";
+    const only = await searchShows("latent", deps({ index: async () => ({ feeds: [] }), limit }));
+    expect(only.body).toMatchObject({ source: "apple", shows: [{ title: "Latent Space" }] });
+    // A search the index can answer leaves those kept-back slots alone.
+    const taken: string[] = [];
+    await searchShows(
+      "latent",
+      deps({
+        index: async () => ({
+          feeds: [{ id: 1, title: "Latent", url: "https://a.example/l.xml" }],
+        }),
+        limit: async (bucket) => {
+          taken.push(bucket);
+          return limit(bucket);
+        },
+      }),
+    );
+    expect(taken).toEqual(["podcasts:apple-lead"]);
+  });
+
+  // Kodus, 25 Dec: seven cold shelves could send 210 calls at once and trip the breaker for everyone.
+  it("asks the index for a show two charts share once, and for a few of a chart's shows at a time", async () => {
+    const ids = Array.from({ length: 30 }, (_, i) => 7000 + i);
+    const asked: string[] = [];
+    let under = 0;
+    let most = 0;
+    const shared = deps({
+      chart: async () => ids,
+      index: async (_path, params) => {
+        asked.push(params.id ?? "");
+        under++;
+        most = Math.max(most, under);
+        await Promise.resolve();
+        under--;
+        return {
+          feed: { id: Number(params.id), title: "S", url: `https://c.example/${params.id}` },
+        };
+      },
+    });
+    await Promise.all(
+      ["news", "design"].map((topic) => trendingShows(new URLSearchParams({ topic }), shared)),
+    );
+    expect(asked).toHaveLength(30);
+    expect(most).toBeLessThanOrEqual(10);
+  });
+
+  // CodeRabbit, 27 Nov: each written form of one width was its own fetch and resize.
+  it("gives a cover one address per width, however the width is written", () => {
+    const canonical = (w: string) =>
+      canonicalFile(["u", "s", "w"])(new URLSearchParams({ u: "a", w }));
+    for (const w of ["0256", "0000256", "256.0", "0x100", " 256"]) {
+      expect(canonical(w)).toEqual({ query: "u=a&w=256" });
+    }
+    for (const w of ["257", "", "1e9"]) expect(canonical(w)).toHaveProperty("error");
   });
 });
 

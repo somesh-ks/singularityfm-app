@@ -14,6 +14,8 @@ import { createSigner } from "./signing";
 
 /** Function runs per client a minute, across all podcast routes; edge hits do not count. */
 export const PER_CLIENT_PER_MINUTE = 120;
+/** The same for the two file routes: a few pages of covers no edge holds yet, never an open tap. */
+export const FILES_PER_CLIENT_PER_MINUTE = 300;
 
 const breaker = newBreaker();
 
@@ -59,8 +61,8 @@ export interface PodcastRouteOptions {
   canonical?: (params: URLSearchParams, now: number) => Canonical;
   /** How long the edge keeps the 308 to the canonical address. */
   redirectSeconds?: number;
-  /** False for a route that costs the site nothing worth capping (a signed cover or extras file). */
-  limited?: boolean;
+  /** A signed file (a cover, an extras file): counted apart, so a page of covers never uses up a search. */
+  files?: boolean;
   handle: (params: URLSearchParams, deps: PodcastDeps) => Promise<Response>;
   /** A route that costs several upstream calls a request keeps its own, smaller cap as well. */
   perMinute?: number;
@@ -96,10 +98,10 @@ export function podcastRoute(name: string, options: PodcastRouteOptions): APIRou
     const deps = liveDeps(spent);
     if (!deps) return notConfigured();
     const client = clientOf(request);
-    // A cover or extras file is signed by us and kept for good: it needs no database check per hit.
     const within =
-      (options.limited === false ||
-        (await deps.limit(`podcasts:${client}`, PER_CLIENT_PER_MINUTE))) &&
+      (await (options.files
+        ? deps.limit(`podcasts:files:${client}`, FILES_PER_CLIENT_PER_MINUTE)
+        : deps.limit(`podcasts:${client}`, PER_CLIENT_PER_MINUTE))) &&
       (options.perMinute === undefined ||
         (await deps.limit(`podcasts:${name}:${client}`, options.perMinute)));
     if (!within) {

@@ -95,7 +95,9 @@ jobs:
           # With the store in R2 (D406) or the long-lived Blob token the engine needs nothing from Vercel: the pull below (which
           # also needs a working VERCEL_TOKEN, and failed with "User not found" while that secret was
           # dead, leaving every briefing without stored audio) is skipped, saving its 10 to 20 seconds.
-          read -r store <<<"$STORE" # Trims the ends, as usesR2 does.
+          # Trimmed at both ends, as usesR2 does.
+          store="${STORE#"${STORE%%[![:space:]]*}"}"
+          store="${store%"${store##*[![:space:]]}"}"
           if [ "$HAS_BLOB" = "true" ] || [ "$store" = r2 ]; then exit 0; fi
           # Vercel Blob hides its long-lived token and issues short-lived OIDC credentials instead.
           # Pull them with the Vercel token; the engine reads VERCEL_OIDC_TOKEN and BLOB_STORE_ID.

@@ -520,9 +520,9 @@ Merging the code changes nothing: the store stays in Vercel Blob until step 7. I
 6. Check the new address: `curl -sI https://podcast-files.someshks.com/content/manifest.json` answers 200; `curl -sI https://podcast-files.someshks.com/audio/none.mp3` answers 404 twice, never with `cf-cache-status: HIT`; both carry `access-control-allow-origin: *`. Note how long an uncached page takes now (`pnpm exec tsx scripts/perfProbe.ts https://play.singularityfm.app`), to compare in step 8.
 7. Switch.
     1. Pause: `SINGULARITY_STORE_PAUSED=1` in `.env`, `pnpm run secrets:push`, redeploy the reader in Vercel. What is stored keeps playing; Generate, Catch up, delete and new narration answer "unavailable", and a scheduled job stops at the store before it spends anything.
-    2. When the deploy is live, wait a minute for calls still running (20 seconds at most) and until no run, audio, podcast or ingest job that began before the pause is left in Actions.
+    2. When the deploy is live, wait a minute for calls still running (20 seconds at most) and until no run, audio, podcast or ingest job from before the pause is left in Actions, running or queued.
     3. Run step `copy` once more.
-    4. Set `SINGULARITY_BLOB_STORE=r2` and `SINGULARITY_STORE_PAUSED=0`, run `pnpm run secrets:push`, redeploy. When it is live, run step `links`. Start again any job that the pause stopped.
+    4. Set `SINGULARITY_BLOB_STORE=r2` and `SINGULARITY_STORE_PAUSED=0`, run `pnpm run secrets:push`, redeploy. Jobs save to R2 from the push on; the reader writes nothing until its deploy is live, so nothing splits. When it is live, run step `links`. Start again any job that the pause stopped.
 8. Check: an old briefing plays and seeks, one downloads, a new Catch up plays, an old share link opens, and `health` is green. Compare the page time with step 6.
 
 To go back: run store-copy with `to` = `blob`, step `count` first: past 2,000 writes in a month Vercel blocks the store, and its number is for one copy. Then step 7 the same way, with `to` = `blob` and `SINGULARITY_BLOB_STORE=blob` (not empty: `secrets:push` skips empty values). Keep the Blob store, its token and its files for a month after the move.

@@ -337,7 +337,10 @@ export function createR2Client(settings: R2Settings, deps: R2Deps = {}): R2Clien
           ...(signal ? { signal } : {}),
         },
       );
-      if (response.status === 412) {
+      // R2 documents 412. An S3 store may answer 404 when the object to match is gone.
+      const gone = response.status === 404 && options.ifMatch !== undefined;
+      if (response.status === 412 || gone) {
+        await response.body?.cancel().catch(() => undefined);
         // An earlier try may have landed and be what this one ran into. Then this write is stored.
         // The mark says whose it is: two requests can write the same bytes, and only one owns them.
         const read = unsure

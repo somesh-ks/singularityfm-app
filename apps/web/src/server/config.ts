@@ -121,13 +121,11 @@ function credential(value: string | null | undefined): string | undefined {
  *
  * With the switch on R2 the bucket's settings are the only ones read, and one missing is null, never
  * the Blob token: a site that wrote to Blob while the jobs write to R2 would split the content.
- * Paused, there are none at all: a charge or a recording saved after the last copy would be lost.
  */
 export function readBlobCredentials(
   env: ServerEnv,
   requestOidcToken?: () => string | null,
 ): BlobCredentials | null {
-  if (storePaused(env)) return null;
   if (usesR2(env)) {
     const r2 = readR2Settings(env, site.files);
     return r2 && { r2 };
@@ -193,6 +191,8 @@ export function readNarrateConfig(
   env: ServerEnv,
   requestOidcToken?: () => string | null,
 ): NarrateConfig | null {
+  // Paused for a move: a charge or a recording saved after the last copy would be lost. Reads go on.
+  if (storePaused(env)) return null;
   const speechifyKey = credential(env.SPEECHIFY_API_KEY);
   if (!speechifyKey) return null;
 

@@ -7,7 +7,7 @@ import { emit } from "../curate/output.js";
 import type { ConditionalBlobClient } from "../publish/blob.js";
 import { r2StoreFrom, vercelStoreFrom } from "../publish/contentStore.js";
 import { CONTENT_MANIFEST_KEY } from "../publish/contentSync.js";
-import { type CopyResult, copyStore, listStore, type StoreEnd } from "../publish/storeCopy.js";
+import { type CopyResult, copyStore, type StoreEnd } from "../publish/storeCopy.js";
 import { connectConfigStore, databaseSecrets, type SqlClient } from "../store/configPaths.js";
 import { moveShareLinks } from "../store/shareStore.js";
 
@@ -23,7 +23,8 @@ export interface StoreCopyDeps {
 /** The address as the store itself gives it: the copy rewrites files by it, so it is not worked out. */
 async function blobEnd(client: ConditionalBlobClient, named: string | null): Promise<StoreEnd> {
   const any =
-    (await client.list({ prefix: CONTENT_MANIFEST_KEY })).blobs[0] ?? (await listStore(client))[0];
+    (await client.list({ prefix: CONTENT_MANIFEST_KEY })).blobs[0] ??
+    (await client.list({ prefix: "" })).blobs[0];
   // An empty store, a new one to go back to, can only be known by its token.
   const base = any ? new URL(any.url).origin : named;
   if (base === null) throw new Error("the Vercel Blob store is empty, so its address is unknown");

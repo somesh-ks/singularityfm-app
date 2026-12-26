@@ -51,7 +51,9 @@ jobs:
           STORE: ${{ vars.SINGULARITY_BLOB_STORE }}
         run: |
           set -uo pipefail
-          read -r store <<<"$STORE" # Trims the ends, as usesR2 does.
+          # Trimmed at both ends, as usesR2 does.
+          store="${STORE#"${STORE%%[![:space:]]*}"}"
+          store="${store%"${store##*[![:space:]]}"}"
           if [ "$store" = r2 ]; then
             base=$(jq -er .files site.json) || exit 1
           else

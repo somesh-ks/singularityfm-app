@@ -3,7 +3,12 @@ import { FAKE_R2, fakeBucket } from "@singularityfm/core/r2-test-server";
 import { describe, expect, it } from "vitest";
 import site from "../../../../site.json" with { type: "json" };
 import { updateCurrent } from "./blobStore";
-import { blobSecretsOf, readBlobCredentials, readPublicBlobBase } from "./config";
+import {
+  blobSecretsOf,
+  readBlobCredentials,
+  readNarrateConfig,
+  readPublicBlobBase,
+} from "./config";
 import { createR2BlobStore } from "./r2BlobStore";
 
 const JSON_FILE = { contentType: "application/json", cacheSeconds: 60 };
@@ -99,10 +104,11 @@ describe("the site's store settings", () => {
   });
 
   // A charge recorded between the last copy and the switch stays in the store being left.
-  it("cannot write while the move has it paused, and still says where files are", () => {
-    const paused = { ...blob, SINGULARITY_STORE_PAUSED: "1" };
-    expect(readBlobCredentials(paused)).toBeNull();
-    expect(readPublicBlobBase(paused)).toContain("vercel-storage.com");
-    expect(readBlobCredentials({ ...blob, SINGULARITY_STORE_PAUSED: "0" })).not.toBeNull();
+  it("cannot narrate while the move has it paused, and still reads", () => {
+    const keys = { ...blob, SPEECHIFY_API_KEY: "test-key" };
+    expect(readNarrateConfig({ ...keys, SINGULARITY_STORE_PAUSED: "0" })).not.toBeNull();
+    const paused = { ...keys, SINGULARITY_STORE_PAUSED: "1" };
+    expect(readNarrateConfig(paused)).toBeNull();
+    expect(readBlobCredentials(paused)).not.toBeNull();
   });
 });

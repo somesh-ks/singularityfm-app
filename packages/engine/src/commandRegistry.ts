@@ -179,6 +179,18 @@ selection-schema.json, then validates the agent-selection.json a Claude Code ses
     load: async () => (await import("./commands/run.js")).run,
   },
   {
+    name: "store-copy",
+    summary: "Copy the content store between Vercel Blob and Cloudflare R2 (D406)",
+    help: `Usage: singularity store-copy --to <r2|blob> [--apply | --links]
+
+Copies every object of the store in use to the other one, points the files that name the old address
+at the new one, and writes the manifest last. Without --apply it only counts. Run it again to copy
+what changed since. --links copies nothing: it points the share links at that store, for the moment
+the site has moved to it. Needs BLOB_READ_WRITE_TOKEN and the R2 settings, and DATABASE_URL for the
+links. docs/runbook.md section 17 has the whole move.`,
+    load: async () => (await import("./commands/storeCopy.js")).run,
+  },
+  {
     name: "content",
     summary: "Mirror the digests, episodes and run state into the content store (Blob)",
     help: `Usage: singularity content sync | put <path>... | remove <path>... | pull [<path>...]

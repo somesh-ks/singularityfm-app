@@ -9,7 +9,8 @@ import {
   type IngestInput,
   runIngest,
 } from "../ingest/ingest.js";
-import { type BlobClient, createVercelBlobClient } from "../publish/blob.js";
+import type { BlobClient } from "../publish/blob.js";
+import { contentStoreFrom } from "../publish/contentStore.js";
 import { loadSources } from "../sources/registry.js";
 import { connectConfigStore, databaseSecrets, type SqlClient } from "../store/configPaths.js";
 
@@ -75,20 +76,19 @@ export function makeIngestCommand(deps: IngestDeps = {}): CommandRun {
     }
     const dryRun = values["dry-run"] === true;
     const databaseUrl = ctx.env.DATABASE_URL;
-    const token = ctx.env.BLOB_READ_WRITE_TOKEN;
-    if (!dryRun && (!databaseUrl || (!token && !deps.blob))) {
-      ctx.log.error(
-        "DATABASE_URL and BLOB_READ_WRITE_TOKEN are needed to ingest; --dry-run needs neither.",
-      );
-      return 1;
-    }
     const secrets = [
       ...secretsFromEnv(ctx.env),
       ...(databaseUrl ? databaseSecrets(databaseUrl) : []),
     ];
     try {
+      const blob = dryRun ? (deps.blob ?? null) : (deps.blob ?? contentStoreFrom(ctx.env));
+      if (!dryRun && (!databaseUrl || !blob)) {
+        ctx.log.error(
+          "DATABASE_URL and BLOB_READ_WRITE_TOKEN (or the R2 store) are needed to ingest; --dry-run needs neither.",
+        );
+        return 1;
+      }
       const sql = deps.sql ?? (databaseUrl ? await connectConfigStore(databaseUrl) : null);
-      const blob = deps.blob ?? (token ? createVercelBlobClient(token) : null);
       const sources = await loadSources(ctx.root);
       const { run, results } = await runIngest({
         sources: sources.sources,

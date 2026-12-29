@@ -1,3 +1,4 @@
+import { R2ConditionError } from "@singularityfm/core/r2";
 import {
   BlobError,
   BlobNotFoundError,
@@ -49,6 +50,7 @@ export interface BlobListItem {
   pathname: string;
   uploadedAt: Date;
   size: number;
+  etag?: string;
 }
 
 export interface BlobListPage {
@@ -130,12 +132,18 @@ export async function readCurrent(
 
 /** True when a write was refused because the blob changed since its ETag was read (D300). */
 export function isPreconditionFailed(error: unknown): boolean {
-  return error instanceof BlobPreconditionFailedError;
+  return (
+    error instanceof BlobPreconditionFailedError ||
+    (error instanceof R2ConditionError && error.condition === "match")
+  );
 }
 
 /** True when a create-only write found a blob already stored there. The store answers with a plain error naming it. */
 export function isAlreadyExists(error: unknown): boolean {
-  return error instanceof BlobError && /already exists/i.test(error.message);
+  return (
+    (error instanceof BlobError && /already exists/i.test(error.message)) ||
+    (error instanceof R2ConditionError && error.condition === "absent")
+  );
 }
 
 /** A long-lived read-write token, or the short-lived OIDC token and store id Vercel issues. */
@@ -197,6 +205,7 @@ export function createVercelBlobClient(auth: BlobAuth): ConditionalBlobClient {
           pathname: blob.pathname,
           uploadedAt: blob.uploadedAt,
           size: blob.size,
+          etag: blob.etag,
         })),
         ...(page.cursor ? { cursor: page.cursor } : {}),
         hasMore: page.hasMore,

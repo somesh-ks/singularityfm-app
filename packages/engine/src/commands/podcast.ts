@@ -37,7 +37,8 @@ import {
   type PodcastStory,
   type ScriptWriter,
 } from "../podcast/types.js";
-import { type BlobClient, createVercelBlobClient } from "../publish/blob.js";
+import type { BlobClient } from "../publish/blob.js";
+import { contentStoreFrom } from "../publish/contentStore.js";
 import { hasWorkspaceBaseline } from "../publish/contentWorkspace.js";
 import { publishEpisodeIndex } from "../publish/episodeIndex.js";
 import { loadScheduleZone } from "../schedule/store.js";
@@ -78,10 +79,6 @@ export function splitResumeFrom(raw: string): { request: string; resumeFrom?: st
   } catch {
     return { request: raw };
   }
-}
-
-function blobClientFrom(token: string | undefined): BlobClient | null {
-  return token ? createVercelBlobClient(token) : null;
 }
 
 /** The script writer: the podcast_script chain (Sonnet, then Gemini Flash), with its own opening and rewrite steps. */
@@ -260,13 +257,16 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
           );
           return 0;
         }
+        // Asked for before the file goes: a store set up wrongly must not leave the delete half done.
+        const pushing = values["no-push"] !== true;
+        const client = deps.blob ?? (pushing ? contentStoreFrom(ctx.env) : null);
         await rm(join(ctx.root, relPath));
         const outcome = await saveRunState({
           root: ctx.root,
           command: "podcast",
-          push: values["no-push"] !== true,
+          push: pushing,
         });
-        const failure = commitFailure(outcome, tracked, values["no-push"] !== true, ctx.log);
+        const failure = commitFailure(outcome, tracked, pushing, ctx.log);
         if (failure !== null) {
           await recordFailure(commitFailureReason(outcome) ?? undefined);
           ctx.log.error(
@@ -274,12 +274,7 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
           );
           return 1;
         }
-        await refreshEpisodeIndex(
-          ctx,
-          deps.blob ?? blobClientFrom(ctx.env.BLOB_READ_WRITE_TOKEN),
-          outcome,
-          values["no-push"] !== true,
-        );
+        await refreshEpisodeIndex(ctx, client, outcome, pushing);
         emit(ctx, [`Removed ${relPath}.`, command.id], {
           outcome: outcome.status,
           action: "delete",
@@ -308,7 +303,7 @@ export function makePodcastCommand(deps: PodcastDeps = {}): CommandRun {
       // A new episode's script (Catch up or a regeneration) is copied to Blob as it is written, so it
       // can be heard before the commit is deployed. Best effort: without the token or the run id
       // there is just no live copy.
-      const blobClient = deps.blob ?? blobClientFrom(ctx.env.BLOB_READ_WRITE_TOKEN);
+      const blobClient = deps.blob ?? contentStoreFrom(ctx.env);
       // Set by Actions on every run; the context's parsed env does not carry it.
       const runId = process.env.GITHUB_RUN_ID;
       const makeStream =

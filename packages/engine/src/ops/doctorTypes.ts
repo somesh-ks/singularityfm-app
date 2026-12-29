@@ -34,7 +34,8 @@ export interface DoctorDeps {
   nodeVersion: string;
   git: GitRunner;
   createJev: (env: Env) => JevClientLike;
-  createBlob: (token: string) => BlobClient;
+  /** The content store the environment names (contentStore.ts), or null when it names none. */
+  createBlob: (env: Env) => BlobClient | null;
   /** Per-request timeout for online checks. */
   timeoutMs: number;
 }

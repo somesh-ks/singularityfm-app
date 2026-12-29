@@ -1,10 +1,11 @@
 import { type CommandContext, type CommandRun, secretsFromEnv } from "../context.js";
 import { emit } from "../curate/output.js";
 import { describeError } from "../llm/errors.js";
-import { type ConditionalBlobClient, createVercelBlobClient } from "../publish/blob.js";
+import type { ConditionalBlobClient } from "../publish/blob.js";
 import { applyContentDelta } from "../publish/contentDelta.js";
 import { fetchBytes, fetchText } from "../publish/contentFetch.js";
 import { pullContent } from "../publish/contentPull.js";
+import { contentStoreFrom, NO_STORE } from "../publish/contentStore.js";
 import { syncContent } from "../publish/contentSync.js";
 import { pullWorkspace, pushWorkspace } from "../publish/contentWorkspace.js";
 
@@ -49,23 +50,12 @@ export function makeContentCommand(deps: ContentDeps = {}): CommandRun {
       ctx.log.error(CONTENT_USAGE);
       return 2;
     }
-    // The long-lived token, or the short-lived pair `vercel env pull` issues (audio.yml's fallback).
-    const token = ctx.env.BLOB_READ_WRITE_TOKEN;
-    const { VERCEL_OIDC_TOKEN: oidcToken, BLOB_STORE_ID: storeId } = ctx.env;
-    const client =
-      deps.blob ??
-      (token
-        ? createVercelBlobClient(token)
-        : oidcToken && storeId
-          ? createVercelBlobClient({ oidcToken, storeId })
-          : null);
-    if (!client) {
-      ctx.log.error(
-        "BLOB_READ_WRITE_TOKEN is not set (nor VERCEL_OIDC_TOKEN with BLOB_STORE_ID), so there is no content store.",
-      );
-      return 1;
-    }
     try {
+      const client = deps.blob ?? contentStoreFrom(ctx.env);
+      if (!client) {
+        ctx.log.error(NO_STORE);
+        return 1;
+      }
       if (command === "put" || command === "remove") {
         const result = await applyContentDelta({
           client,

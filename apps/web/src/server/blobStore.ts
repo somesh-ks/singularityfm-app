@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
-import type { BlobCredentials } from "./config";
+import type { BlobCredentials, VercelBlobCredentials } from "./config";
 import { BLOB_CALL_TIMEOUT_MS } from "./functionLimits.mjs";
+import { createR2BlobStore } from "./r2BlobStore";
 
 /**
  * The slice of Vercel Blob that /api/narrate uses, as an interface so the handler is tested against
@@ -150,7 +151,7 @@ type CreateOptions = {
   cacheControlMaxAge: number;
 };
 
-type Bounded = BlobCredentials & { abortSignal: AbortSignal };
+type Bounded = VercelBlobCredentials & { abortSignal: AbortSignal };
 
 /**
  * The functions of `@vercel/blob` the store calls, typed by what it passes and reads. The route
@@ -210,7 +211,7 @@ async function isAlreadyThere(error: unknown): Promise<boolean> {
  * The response body as text, read no further than `limit` bytes. The store's own report of a size
  * is not trusted for this: it can be missing or zero, and then it would wave anything through.
  */
-async function readText(response: Response, limit: number): Promise<string> {
+export async function readText(response: Response, limit: number): Promise<string> {
   if (response.body === null) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -233,7 +234,7 @@ async function readText(response: Response, limit: number): Promise<string> {
  * and the limit holds even if it does not: the SDK retries up to ten times by itself, and its waits
  * between tries do not listen to a signal. Without this, one slow call could outlast the function.
  */
-async function withLimit<T>(
+export async function withLimit<T>(
   timeoutMs: number,
   call: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
@@ -300,13 +301,24 @@ const bareTag = (etag: string): string => etag.replace(/^W\//, "").replaceAll('"
 const WRITTEN = new Map<string, { etag: string; text: string }>();
 const WRITTEN_LIMIT = 32;
 
+/** The store the credentials name: the R2 bucket, or Vercel Blob through the SDK the route hands in. */
+export function openBlobStore(
+  credentials: BlobCredentials,
+  sdk: BlobSdk,
+  doFetch: BlobFetch,
+): NarrateBlobStore {
+  return "r2" in credentials
+    ? createR2BlobStore(credentials.r2, doFetch)
+    : createVercelBlobStore(credentials, sdk, doFetch);
+}
+
 /**
  * Wraps `@vercel/blob` with the credentials passed on every call, so it never depends on what
  * happens to be in process.env. Objects are public and at fixed pathnames. Every call has a time
  * limit of its own.
  */
 export function createVercelBlobStore(
-  credentials: BlobCredentials,
+  credentials: VercelBlobCredentials,
   sdk: BlobSdk,
   doFetch: BlobFetch,
   written: Map<string, { etag: string; text: string }> = WRITTEN,

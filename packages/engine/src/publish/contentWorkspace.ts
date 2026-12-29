@@ -1,10 +1,11 @@
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { writeFileAtomic } from "../state/atomicWrite.js";
-import { type ConditionalBlobClient, createVercelBlobClient } from "./blob.js";
+import type { ConditionalBlobClient } from "./blob.js";
 import { applyContentDelta, type DeltaResult } from "./contentDelta.js";
 import { fetchBytes, fetchText } from "./contentFetch.js";
 import { type PullResult, pullContent } from "./contentPull.js";
+import { contentStoreFrom, type StoreEnv } from "./contentStore.js";
 import { CONTENT_DIRS, readContentFiles, sha256 } from "./contentSync.js";
 
 /**
@@ -158,19 +159,20 @@ export async function pushWorkspace(input: WorkspaceInput): Promise<DeltaResult 
  * A no-op for a checkout that never pulled.
  */
 export function makeContentPublisher(
-  env: { BLOB_READ_WRITE_TOKEN?: string | undefined },
+  env: StoreEnv,
   root: string,
   now: () => Date,
 ): () => Promise<void> {
   return async () => {
     if (!(await hasWorkspaceBaseline(root))) return;
-    if (!env.BLOB_READ_WRITE_TOKEN) {
+    const client = contentStoreFrom(env);
+    if (client === null) {
       throw new Error(
         "this checkout pulled its content from the store but BLOB_READ_WRITE_TOKEN is not set, so the digest cannot be saved",
       );
     }
     await pushWorkspace({
-      client: createVercelBlobClient(env.BLOB_READ_WRITE_TOKEN),
+      client,
       root,
       now: now(),
       fetchText,

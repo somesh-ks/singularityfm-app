@@ -4,6 +4,7 @@ import type { SqlClient } from "./configPaths.js";
 import {
   activeShareLink,
   createShareLink,
+  moveShareLinks,
   revokeShareLinks,
   startSharedPlay,
 } from "./shareStore.js";
@@ -88,5 +89,18 @@ describe("the share store's play gate", () => {
     const later = NOW + 31 * DAY;
     expect(await activeShareLink(sql, "2026-10-07", later)).toBeNull();
     expect((await link(sql, "three", "2026-10-07", 10, later)).id).toBe("three");
+  });
+
+  // The bug it prevents: the audio moves to another store, and every link made before the move goes
+  // on asking the old one, which is the store being left because it gets blocked.
+  it("points the links that still work at the audio's new address", async () => {
+    const sql = store();
+    await link(sql, "a", "2026-10-07");
+    const old = "https://s.public.blob.vercel-storage.com";
+    expect(await moveShareLinks(sql, old, "https://files.example")).toBe(1);
+    expect((await activeShareLink(sql, "2026-10-07", NOW))?.segments).toEqual([
+      { url: "https://files.example/a.mp3", duration_ms: 1000 },
+    ]);
+    expect(await moveShareLinks(sql, old, "https://files.example")).toBe(0);
   });
 });

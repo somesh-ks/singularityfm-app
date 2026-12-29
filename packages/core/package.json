@@ -6,6 +6,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./hosts": "./src/hosts.ts",
+    "./r2": "./src/r2.ts",
+    "./vercel-blob": "./src/vercelBlob.ts",
+    "./r2-test-server": "./src/r2TestServer.ts",
     "./storyCount": "./src/storyCount.ts",
     "./structureChoice": "./src/structureChoice.ts",
     "./time": "./src/time.ts",

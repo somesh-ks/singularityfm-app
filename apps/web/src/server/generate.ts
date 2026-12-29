@@ -1,4 +1,5 @@
 import { MAX_REGENERATIONS, SCHEDULE_LENGTHS, StoryCount } from "@singularityfm/core";
+import { storePaused } from "@singularityfm/core/r2";
 import type { GenerateResponse } from "../types/contracts";
 import { cancelTokenFor } from "./cancelToken";
 import { missingSettings, readServerConfig, type ServerEnv, secretsOf } from "./config";
@@ -186,6 +187,11 @@ export async function handleGenerate(
   const log = deps.log ?? (() => {});
   if (!config) {
     log(`generate unavailable: ${missingSettings(deps.env).join(", ")} not set`);
+    return unavailable;
+  }
+  // The run would stop at the paused store.
+  if (storePaused(deps.env)) {
+    log("generate unavailable: the content store is paused for a move (runbook 17)");
     return unavailable;
   }
 

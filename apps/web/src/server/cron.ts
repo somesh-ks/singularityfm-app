@@ -10,6 +10,7 @@ import {
   zonedDate,
   zonedHour,
 } from "@singularityfm/core";
+import { storePaused } from "@singularityfm/core/r2";
 import { configStoreUrl, type SqlClient } from "@singularityfm/engine/config-paths";
 import { decideRun, GENERATE_AHEAD_HOURS } from "@singularityfm/engine/gate";
 import { readServerConfig, type ServerEnv, secretsOf } from "./config";
@@ -250,6 +251,12 @@ export async function handleCron(
   }
   if (!authorization || !sameSecret(authorization, `Bearer ${secret}`)) {
     return { status: 401, body: { error: "unauthorized" } };
+  }
+
+  // The run would stop at the paused store. The next hour's call starts it instead.
+  if (storePaused(deps.env)) {
+    deps.log?.("the content store is paused for a move (runbook 17)");
+    return { status: 503, body: { error: "unavailable" } };
   }
 
   const now = deps.now();
